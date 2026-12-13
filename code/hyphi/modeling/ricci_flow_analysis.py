@@ -19,13 +19,10 @@ import pickle
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import jax.numpy as jnp
 import networkx as nx
 import numpy as np
-from jax import random
 
 from ..io import load_config
-from ..simulation.kuramoto_simulations import get_plv_graphs, kuramoto_vector_field, rk4, simulate_kuramoto
 from ..simulation.simulations import load_connectome
 from .graph_curvatures import compute_frc
 from .windowing import compute_plv_matrix
@@ -124,6 +121,17 @@ def simulate_missing_phase_files(
     seed_base: int,
 ) -> None:
     """Simulate missing phase files for a list of runs."""
+    # The Kuramoto simulation needs JAX, an optional extra: pip install "hyphi[sim]".
+    import jax.numpy as jnp  # noqa: PLC0415
+    from jax import random  # noqa: PLC0415
+
+    from ..simulation.kuramoto_simulations import (  # noqa: PLC0415
+        get_plv_graphs,
+        kuramoto_vector_field,
+        rk4,
+        simulate_kuramoto,
+    )
+
     n_steps = win_size + (target_windows - 1) * win_stride
     phase_dir.mkdir(parents=True, exist_ok=True)
     data_dir.mkdir(parents=True, exist_ok=True)

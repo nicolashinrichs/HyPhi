@@ -33,9 +33,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
-import statsmodels.formula.api as smf
 from scipy.stats import energy_distance
-from statsmodels.stats.power import TTestIndPower
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -270,6 +268,8 @@ def mixed_effects_test(
     >>> print(result.summary())
 
     """
+    import statsmodels.formula.api as smf  # noqa: PLC0415  (optional extra: hyphi[stats])
+
     if re_formula is None:
         re_formula = "1"
 
@@ -631,6 +631,8 @@ def required_sample_size(
         ``n_total``, ``alternative``.  ``n_per_group`` is ``inf`` for d == 0.
 
     """
+    from statsmodels.stats.power import TTestIndPower  # noqa: PLC0415  (optional extra: hyphi[stats])
+
     if effect_size == 0:
         return {
             "effect_size": 0.0,

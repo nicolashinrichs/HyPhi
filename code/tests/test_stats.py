@@ -13,6 +13,8 @@ Years: 2026
 """
 
 # %% Import
+import importlib.util
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -432,6 +434,7 @@ class TestEnergyDistanceHierarchical:
 # %% Tests for mixed-effects >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o
 
 
+@pytest.mark.skipif(importlib.util.find_spec("statsmodels") is None, reason="needs the stats extra")
 class TestMixedEffects:
     """Random-intercept model on a small synthetic sample."""
 
@@ -455,6 +458,7 @@ class TestMixedEffects:
 # %% Tests for required_sample_size >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o
 
 
+@pytest.mark.skipif(importlib.util.find_spec("statsmodels") is None, reason="needs the stats extra")
 class TestRequiredSampleSize:
     """Power-analysis wrapper around TTestIndPower."""
 
