@@ -21,8 +21,12 @@ from hyphi.modeling.graph_curvatures import _orc_distance_graph, compute_orc
 # ORC convention is deliberately changed.
 _EDGES = [(0, 1, 0.9), (1, 2, 0.5), (2, 3, 0.7), (3, 0, 0.4), (0, 2, 0.3), (1, 3, 0.6)]
 _GOLDEN = {
-    (0, 1): 0.16567, (0, 3): 0.642108, (0, 2): 0.662712,
-    (1, 2): 0.540963, (1, 3): 0.530118, (2, 3): 0.660607,
+    (0, 1): 0.16567,
+    (0, 3): 0.642108,
+    (0, 2): 0.662712,
+    (1, 2): 0.540963,
+    (1, 3): 0.530118,
+    (2, 3): 0.660607,
 }
 
 
@@ -48,9 +52,12 @@ def test_transform_formula():
 
 def test_default_metric_is_neglog():
     """The default path must be the reproducible (neglog) one, not the legacy raw path."""
-    default = {tuple(sorted(e)): compute_orc(_graph(), alpha=0.5, base=math.e,
-              exp_power=2.0, method="OTD")[e[0]][e[1]]["ricciCurvature"]
-              for e in _graph().edges()}
+    default = {
+        tuple(sorted(e)): compute_orc(_graph(), alpha=0.5, base=math.e, exp_power=2.0, method="OTD")[e[0]][e[1]][
+            "ricciCurvature"
+        ]
+        for e in _graph().edges()
+    }
     for k, v in _GOLDEN.items():
         assert default[k] == pytest.approx(v, abs=1e-4)
 

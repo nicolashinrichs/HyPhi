@@ -6,6 +6,8 @@ synthetic phase signals.
 """
 
 # %% Import
+import importlib.util
+
 import numpy as np
 import pytest
 from hyphi.benchmarks import compute_plv as benchmarks_compute_plv
@@ -119,13 +121,16 @@ class TestBuildGraphsFromMatrices:
     """Tests for adjacency matrix → graph conversion."""
 
     def test_identity_matrix(self):
-        """Identity matrix → graph with self-loops of weight 1."""
+        """Identity matrix -> three nodes and no edges: the diagonal is not kept as self-loops."""
         import networkx as nx
 
         mat = np.eye(3)
         graphs = build_graphs_from_matrices([mat])
         assert len(graphs) == 1
         assert isinstance(graphs[0], nx.Graph)
+        assert graphs[0].number_of_nodes() == 3
+        assert nx.number_of_selfloops(graphs[0]) == 0
+        assert graphs[0].number_of_edges() == 0
 
     def test_symmetric_matrix(self):
         """Symmetric matrix should produce an undirected graph."""
@@ -156,6 +161,7 @@ class TestPLVConsolidation:
         b = rng.uniform(0, 2 * np.pi, 400)
         assert benchmarks_compute_plv(a, b) == compute_plv_pair(a, b)
 
+    @pytest.mark.skipif(importlib.util.find_spec("jax") is None, reason="needs the sim extra")
     def test_jax_plv_matches_numpy(self):
         """JAX Kuramoto get_plv_matrix equals numpy compute_plv_matrix (pins the documented equivalence)."""
         from hyphi.simulation.kuramoto_simulations import get_plv_matrix

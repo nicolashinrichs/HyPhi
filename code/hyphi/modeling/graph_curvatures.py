@@ -39,7 +39,7 @@ def compute_frc(G: nx.Graph, method: str = "1d") -> nx.Graph:
         Graph with 'formanCurvature' edge attribute.
 
     """
-    frc = FormanRicci(G, method=method)
+    frc = FormanRicci(_without_self_loops(G), method=method)
     frc.compute_ricci_curvature()
     return frc.G
 
@@ -59,7 +59,7 @@ def get_orc(
 ) -> nx.Graph:
     """Get Ollivier-Ricci curvature (edge weights mapped to -log distances; see _orc_distance_graph)."""
     # Map coupling similarity -> transport distance (dist = -log(w)) before ORC.
-    G = _orc_distance_graph(G, metric)
+    G = _orc_distance_graph(_without_self_loops(G), metric)
     # Initialize Ollivier-Ricci Curvature class
     orc = OllivierRicci(G, alpha=alpha_val, base=base_val, exp_power=power_val, method=method_val)
     # Compute the Ollivier-Ricci curvature
@@ -104,6 +104,19 @@ def compute_afrc_vec(list_of_graphs: list[nx.Graph]) -> list[nx.Graph]:
 # ---------------------
 
 
+def _without_self_loops(G: nx.Graph) -> nx.Graph:
+    """Return G, or a copy without its self-loops if it has any.
+
+    A self-loop (a node coupled to itself, e.g. the PLV diagonal) is not an interaction and would
+    enter the node degrees and strengths that Forman and Ollivier-Ricci curvature use.
+    """
+    if nx.number_of_selfloops(G) == 0:
+        return G
+    H = G.copy()
+    H.remove_edges_from(list(nx.selfloop_edges(H)))
+    return H
+
+
 def _orc_distance_graph(G: nx.Graph, metric: str = "neglog") -> nx.Graph:
     """Map coupling-similarity edge weights to the transport distance OllivierRicci consumes.
 
@@ -133,8 +146,12 @@ def _orc_distance_graph(G: nx.Graph, metric: str = "neglog") -> nx.Graph:
 
 
 def compute_orc(
-    G: nx.Graph, alpha: float = 0.5, base: float = math.e, exp_power: float = 0,
-    method: str = "OTDSinkhornMix", metric: str = "neglog"
+    G: nx.Graph,
+    alpha: float = 0.5,
+    base: float = math.e,
+    exp_power: float = 0,
+    method: str = "OTDSinkhornMix",
+    metric: str = "neglog",
 ) -> nx.Graph:
     """
     Compute Ollivier-Ricci curvature on graph G.
@@ -158,7 +175,7 @@ def compute_orc(
         Graph with 'ricciCurvature' edge attribute.
 
     """
-    G = _orc_distance_graph(G, metric)
+    G = _orc_distance_graph(_without_self_loops(G), metric)
     orc = OllivierRicci(G, alpha=alpha, base=base, exp_power=exp_power, method=method)
     orc.compute_ricci_curvature()
     return orc.G
