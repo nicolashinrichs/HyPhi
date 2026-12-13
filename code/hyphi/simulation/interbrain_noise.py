@@ -135,8 +135,11 @@ def _inter_pattern(w: np.ndarray, n_regions: int, face_weight: str) -> tuple[np.
     return on[inter], k[inter]
 
 
+_MIN_CORR_SAMPLES = 3
+
+
 def _corr(x: np.ndarray, y: np.ndarray) -> float:
-    if x.size < 3 or x.std() == 0 or y.std() == 0:
+    if x.size < _MIN_CORR_SAMPLES or x.std() == 0 or y.std() == 0:
         return float("nan")
     return float(np.corrcoef(x, y)[0, 1])
 
@@ -150,8 +153,9 @@ def simulate(
     seed: int = 20261204,
 ) -> dict[str, np.ndarray]:
     """
-    Draw ``reps`` windows of ``n`` samples at coupling ``g`` and compare each window's graphs with
-    the noise-free graphs.
+    Draw windows at coupling ``g`` and compare their graphs with the noise-free graphs.
+
+    Each of the ``reps`` windows holds ``n`` samples.
 
     Returns arrays of length ``reps`` keyed ``"{graph}_{readout}"`` for graph in ``("bip", "joint")``:
     ``noise`` (share of kept inter-brain edges absent from the noise-free graph), ``fid_area`` and
@@ -184,8 +188,10 @@ def simulate(
 
 def predicted_noise_share(g: float, n: int, graph: str = "bip", n_regions: int = 40, density: float = 0.2) -> float:
     """
-    Expected share of kept inter-brain edges absent from the noise-free graph, for windows of ``n``
-    samples (Fisher z with standard error ``1 / sqrt(n - 3)``; the threshold is treated as fixed).
+    Predict the share of kept inter-brain edges that are absent from the noise-free graph.
+
+    For windows of ``n`` samples (Fisher z with standard error ``1 / sqrt(n - 3)``; the threshold
+    is treated as fixed).
     """
     s = population_correlation(g, n_regions)
     iu = np.triu_indices(2 * n_regions, 1)
@@ -213,8 +219,10 @@ def required_window_length(
     g: float, target: float | None = None, n_regions: int = 40, density: float = 0.2, n_max: int = 100_000
 ) -> int:
     """
-    Smallest window length (effective samples) at which the predicted noise share of the bipartite
-    graph falls below ``target`` (default: half of chance, ``(1 - density) / 2``).
+    Find the smallest window length at which the predicted noise share falls below ``target``.
+
+    The length is in effective samples and refers to the bipartite graph; ``target`` defaults to
+    half of chance, ``(1 - density) / 2``.
     """
     if g <= 0:
         raise ValueError("Without coupling (g <= 0) no window length suffices.")
