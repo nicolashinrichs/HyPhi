@@ -15,6 +15,7 @@ nav:
   - Tutorials:
       - Quickstart: tutorials/quickstart.md
       - Forman-Ricci examples: tutorials/frc-examples.md
+      - Pseudo-pairs under a shared input: tutorials/pseudo-pairs.md
   - Guides:
       - Ricci-Flow analysis: ricci-flow.md
       - Acceleration: acceleration.md
