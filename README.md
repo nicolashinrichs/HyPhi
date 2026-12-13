@@ -180,9 +180,9 @@ Related benchmarks and applications of components of this toolkit are discussed 
   [*On a Geometry of Interbrain Networks.*](https://openreview.net/pdf?id=ouNpUPdUzH)
   NeurIPS 2025 Workshop on Symmetry and Geometry in Neural Representations (NeurReps).
 
-- **Hinrichs, N., Hartwigsen, G., & Guzmán, N. (2025).**
-  [*Detecting Phase Transitions in EEG Hyperscanning Networks Using Geometric Markers.*](https://osf.io/preprints/osf/abx8u_v1)
-  Open Science Framework (OSF) Preregistration.
+- **Hinrichs, N. (2025; version 2, 2026).**
+  [*Detecting Phase Transitions in EEG Hyperscanning Networks Using Geometric Markers.*](https://osf.io/preprints/osf/abx8u)
+  OSF Preprints.
 
 - **Hinrichs, N., Albarracin, M., Bolis, D., Jiang, Y., Christov-Moore, L., & Schilbach, L. (2025).**
   [*Geometric Hyperscanning under Active Inference.*](https://doi.org/10.48550/arXiv.2506.08599)
@@ -193,8 +193,8 @@ Related benchmarks and applications of components of this toolkit are discussed 
 If you use this software, please cite:
 
 Nicolás Hinrichs, Noah Guzmán, Simon M. Hofmann & Nahid Torbati (2026).
-*HyPhi(Φ): A toolkit for detecting phase transitions in inter-brain networks* (v2.1.0). Zenodo.
-https://doi.org/10.5281/zenodo.20298309
+*HyPhi(Φ): A toolkit for detecting phase transitions in inter-brain networks* (v2.2.0). Zenodo.
+https://doi.org/10.5281/zenodo.18415663
 
 To cite the software in general rather than a specific release, use the concept DOI, which always
 resolves to the latest version: https://doi.org/10.5281/zenodo.18415663
