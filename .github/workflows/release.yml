@@ -1,24 +1,35 @@
 name: Release
 
-# Build the package and publish it to TestPyPI when a version tag is pushed. Move to the real
-# PyPI index (and trusted publishing) once a TestPyPI release has been verified end to end.
+# Build the package and publish it to PyPI with trusted publishing (OpenID Connect, no stored token)
+# when a version tag is pushed. Run it by hand with a tag to publish an existing release.
 
 on:
   push:
     tags:
       - "v*.*.*"
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing version tag to publish, e.g. v2.2.0"
+        required: true
 
-# Least privilege: the job only builds and publishes via an explicit token, never the GITHUB_TOKEN.
 permissions:
   contents: read
 
 jobs:
   build-and-publish:
-    name: Build and publish to TestPyPI
+    name: Build and publish to PyPI
     runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/hyphi/
+    permissions:
+      contents: read
+      id-token: write # trusted publishing: GitHub vouches for this workflow to PyPI
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - name: Install uv
         uses: astral-sh/setup-uv@v5
@@ -31,7 +42,5 @@ jobs:
       - name: Check the built artifacts
         run: uv run --with twine twine check dist/*
 
-      - name: Publish to TestPyPI
-        env:
-          UV_PUBLISH_TOKEN: ${{ secrets.TEST_PYPI_TOKEN }}
-        run: uv publish --publish-url https://test.pypi.org/legacy/
+      - name: Publish to PyPI
+        run: uv publish --trusted-publishing always
