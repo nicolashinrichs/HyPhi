@@ -111,11 +111,10 @@ More in the corresponding [`tutorials/README.md`](tutorials/README.md).
 ## Install the `hyphi` package
 
 The core install covers graph construction, Forman and Ollivier-Ricci curvature, the entropies and
-plotting, and is light enough for a laptop. Install a tagged release straight from GitHub with
-`pip` (Python 3.11 or newer):
+plotting, and is light enough for a laptop. Install it from PyPI (Python 3.11 or newer):
 
 ```shell
-pip install "hyphi @ git+https://github.com/nicolashinrichs/HyPhi@v2.2.0"
+pip install hyphi
 ```
 
 Heavier parts are optional extras; add the ones you need, or `all` for everything:
@@ -130,7 +129,7 @@ Heavier parts are optional extras; add the ones you need, or `all` for everythin
 | `viz`, `fmri` | Plotly and seaborn; nilearn and nibabel | interactive figures; fMRI input |
 
 ```shell
-pip install "hyphi[sim,stats] @ git+https://github.com/nicolashinrichs/HyPhi@v2.2.0"
+pip install "hyphi[sim,stats]"
 ```
 
 From a clone, `uv` installs the exact locked versions:
