@@ -13,11 +13,52 @@ through the ``GraphRicciCurvature`` library.
 
 # %% Import
 import math
+import multiprocessing as mp
+import os
+from types import SimpleNamespace
 
+import GraphRicciCurvature.OllivierRicci as _grc_orc  # noqa: N813 (the module, not the class)
 import networkx as nx
 import numpy as np
 from GraphRicciCurvature.FormanRicci import FormanRicci
 from GraphRicciCurvature.OllivierRicci import OllivierRicci
+
+
+class _SerialPool:
+    """In-process stand-in for the multiprocessing pool GraphRicciCurvature opens."""
+
+    def __init__(self, processes=None):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def imap_unordered(self, func, iterable, chunksize=None):  # noqa: ARG002 (Pool signature)
+        return [func(x) for x in iterable]
+
+    def close(self):
+        pass
+
+    def join(self):
+        pass
+
+
+def _use_serial_orc() -> bool:
+    """Return True where Ollivier-Ricci must run in one process.
+
+    GraphRicciCurvature always computes Ollivier-Ricci curvature in a 'fork' process pool, which
+    Windows does not have. HYPHI_ORC_SERIAL=1 forces the one-process path on any platform.
+    """
+    return os.environ.get("HYPHI_ORC_SERIAL") == "1" or "fork" not in mp.get_all_start_methods()
+
+
+if _use_serial_orc():
+    _grc_orc.mp = SimpleNamespace(
+        get_context=lambda _method=None: SimpleNamespace(Pool=_SerialPool), cpu_count=mp.cpu_count
+    )
 
 # %% Functions >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o
 
