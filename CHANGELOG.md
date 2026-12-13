@@ -25,11 +25,17 @@ from those of 2.1.0 and earlier on the same data.
   `all` for everything. `import hyphi` works without them.
 - Install a tagged release with
   `pip install "hyphi @ git+https://github.com/nicolashinrichs/HyPhi@v2.2.0"`; see the README.
+- NumPy 2 is supported: the test suite passes on NumPy 2.5 with HyPyP 0.6.2 installed in the same
+  environment, so the two packages can share one notebook.
 - scikit-learn is capped below 1.10, which removed an argument `hyphi.embeddings` uses.
 - astropy and tomli, which no module imported, are no longer dependencies.
 
 ### New
 
+- Ollivier-Ricci curvature runs on Windows. GraphRicciCurvature computes it in a `fork` process
+  pool, which Windows lacks; HyPhi now runs it in one process there. Set `HYPHI_ORC_SERIAL=1` to
+  use the one-process path on any platform; the values are identical.
+- Tutorial: pseudo-pairs under a shared input, with `null_models.dyad_subject_swap`.
 - `hyphi.simulation.interbrain_noise`: a two-brain simulator for inter-brain curvature under weak
   coupling, with density-matched thresholds (`proportional_threshold`, `bipartite_threshold`), the
   predicted noise share of a window, and `required_window_length`, the shortest window at which
