@@ -56,8 +56,10 @@ def _use_serial_orc() -> bool:
 
 
 if _use_serial_orc():
-    _grc_orc.mp = SimpleNamespace(
-        get_context=lambda _method=None: SimpleNamespace(Pool=_SerialPool), cpu_count=mp.cpu_count
+    setattr(  # noqa: B010 (a module attribute the type checker cannot see as replaceable)
+        _grc_orc,
+        "mp",
+        SimpleNamespace(get_context=lambda _method=None: SimpleNamespace(Pool=_SerialPool), cpu_count=mp.cpu_count),
     )
 
 # %% Functions >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o

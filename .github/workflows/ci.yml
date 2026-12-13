@@ -33,7 +33,7 @@ jobs:
         # --frozen: fail if uv.lock is out of sync with pyproject (e.g. a PR
         # edits dependencies without regenerating the lock) instead of silently
         # re-resolving.
-        run: uv sync --extra develop --extra all --frozen
+        run: uv sync --extra develop --extra sim --extra eeg --extra stats --extra parallel --extra knn --frozen
 
       # Hard gate: formatting must be clean.
       - name: Check formatting
