@@ -3,6 +3,7 @@
 # %% Import
 import numpy as np
 import pytest
+from scipy.integrate import trapezoid
 from hyphi.modeling.density_estimation import fit_kde
 from hyphi.modeling.entropies import entropy_kde_plugin, vec_entropy
 from hyphi.modeling.graph_curvatures import compute_frc_vec, extract_curvatures
@@ -28,8 +29,8 @@ def test_fit_kde_isj_recovers_normal_density(gaussian_sample):
 
     assert np.all(np.isfinite(y_isj))
     assert np.all(y_isj >= 0)
-    assert np.trapz(y_isj, x_isj) == pytest.approx(1.0, abs=0.01)  # noqa: NPY201 (numpy is pinned <2.0)
-    assert np.trapz(y_wide, x_wide) == pytest.approx(1.0, abs=0.01)  # noqa: NPY201 (numpy is pinned <2.0)
+    assert trapezoid(y_isj, x_isj) == pytest.approx(1.0, abs=0.01)
+    assert trapezoid(y_wide, x_wide) == pytest.approx(1.0, abs=0.01)
     err_isj = np.max(np.abs(y_isj - norm.pdf(x_isj)))
     err_wide = np.max(np.abs(y_wide - norm.pdf(x_wide)))
     assert err_isj < 0.1  # noqa: PLR2004 (tolerance)

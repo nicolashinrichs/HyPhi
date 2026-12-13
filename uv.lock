@@ -1058,7 +1058,7 @@ requires-dist = [
     { name = "networkx", specifier = ">=3.0,<4.0" },
     { name = "nibabel", marker = "extra == 'fmri'", specifier = ">=5.0,<6.0" },
     { name = "nilearn", marker = "extra == 'fmri'", specifier = ">=0.10,<1" },
-    { name = "numpy", specifier = ">=1.24,<2.0" },
+    { name = "numpy", specifier = ">=1.24,<3.0" },
     { name = "pandas", specifier = ">=2.0,<3.0" },
     { name = "plotly", marker = "extra == 'viz'", specifier = ">=5.0,<7.0" },
     { name = "pymdown-extensions", marker = "extra == 'docs'", specifier = ">=10,<11" },

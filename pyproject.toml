@@ -42,7 +42,7 @@ classifiers = [
 dependencies = [
     # The core: graph construction, Forman and Ollivier-Ricci curvature, entropies, plotting.
     # Heavy, optional parts are extras below; `pip install "hyphi[all]"` brings everything.
-    "numpy>=1.24,<2.0",
+    "numpy>=1.24,<3.0", # NumPy 2 tested with 2.2.0 (and HyPyP 0.6.2 in the same environment)
     "scipy>=1.10,<2.0",
     "networkx>=3.0,<4.0",
     "pandas>=2.0,<3.0",
