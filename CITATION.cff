@@ -1,9 +1,9 @@
 cff-version: 1.2.0
 message: "If you use this software, please cite it using the metadata below."
 title: "HyPhi(Φ): A toolkit for detecting phase transitions in inter-brain networks"
-version: "2.1.0"
-date-released: "2026-05-19"
-doi: "10.5281/zenodo.20298309"
+version: "2.2.0"
+date-released: "2026-12-13"
+doi: "10.5281/zenodo.18415663"
 identifiers:
   - type: doi
     value: "10.5281/zenodo.18415663"

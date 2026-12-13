@@ -15,13 +15,18 @@ from .graph_simulations import (
     gen_tv_weighted_sw,
     gen_weighted_sw,
 )
-from .kuramoto_simulations import (
-    get_avg_plv,
-    get_plv_graphs,
-    get_plv_matrix,
-    kuramoto_test_sim,
-    simulate_kuramoto,
-)
+
+try:  # the JAX Kuramoto simulator is an optional extra: pip install "hyphi[sim]"
+    from .kuramoto_simulations import (
+        get_avg_plv,
+        get_plv_graphs,
+        get_plv_matrix,
+        kuramoto_test_sim,
+        simulate_kuramoto,
+    )
+except ModuleNotFoundError as _err:
+    if _err.name not in ("jax", "jaxlib"):
+        raise
 from .simulations import (
     create_virtual_partner_connectome,
     load_connectome,
@@ -50,3 +55,4 @@ __all__ = [
     # Kuramoto oscillator dynamics
     "simulate_kuramoto",
 ]
+__all__ = [_n for _n in __all__ if _n in globals()]  # without the sim extra the JAX names are absent

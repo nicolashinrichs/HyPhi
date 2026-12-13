@@ -103,7 +103,7 @@ def sliding_window_plv(phases, win_size, win_stride, samples_axis=-1):
     Returns
     -------
     list[nx.Graph]
-        List of weighted NetworkX graphs, one per window.
+        List of weighted NetworkX graphs, one per window, without self-loops.
 
     """
     if phases.ndim != _NDIM_2D:
@@ -117,9 +117,7 @@ def sliding_window_plv(phases, win_size, win_stride, samples_axis=-1):
 
     for start in range(0, T - win_size + 1, win_stride):
         window_phases = phases[:, start : start + win_size]
-        C = compute_plv_matrix(window_phases)
-        G = nx.from_numpy_array(C, create_using=nx.Graph)
-        graphs.append(G)
+        graphs.append(_graph_from_matrix(compute_plv_matrix(window_phases)))
 
     return graphs
 
@@ -136,14 +134,22 @@ def build_graphs_from_matrices(matrices):
     Returns
     -------
     list[nx.Graph]
-        List of weighted NetworkX graphs.
+        List of weighted NetworkX graphs, without self-loops (the diagonal is ignored).
 
     """
-    graphs = []
-    for mat in matrices:
-        G = nx.from_numpy_array(np.asarray(mat), create_using=nx.Graph)
-        graphs.append(G)
-    return graphs
+    return [_graph_from_matrix(mat) for mat in matrices]
+
+
+def _graph_from_matrix(mat):
+    """Weighted undirected graph from an adjacency matrix, without self-loops.
+
+    A coupling matrix such as PLV has ones on its diagonal (each channel with itself). Kept as
+    edges, they become self-loops that enter every node's degree and strength and so bias the
+    curvature, so the diagonal is zeroed first.
+    """
+    a = np.array(mat, dtype=float)
+    np.fill_diagonal(a, 0.0)
+    return nx.from_numpy_array(a, create_using=nx.Graph)
 
 
 # o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o END

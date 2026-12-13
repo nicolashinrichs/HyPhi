@@ -1,7 +1,7 @@
 # HyPhi(Φ)
 
 ![Last update](https://img.shields.io/badge/last_update-Jun_04,_2026-green)
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.18415664.svg)](https://doi.org/10.5281/zenodo.18415664)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.18415663.svg)](https://doi.org/10.5281/zenodo.18415663)
 ![Last update](https://img.shields.io/badge/version-v.2.2.0-blue)
 [![🚀 scilaunch](https://img.shields.io/badge/based%20on-🚀%20scilaunch-salmon "🚀")](https://shescher.github.io/scilaunch/)
 
@@ -110,10 +110,33 @@ More in the corresponding [`tutorials/README.md`](tutorials/README.md).
 
 ## Install the `hyphi` package
 
-All dependencies are specified in `pyproject.toml` and can be installed via `uv` (recommended), `pip`, `conda`, `pixi`, or any other Python package manager of your choice.
+The core install covers graph construction, Forman and Ollivier-Ricci curvature, the entropies and
+plotting, and is light enough for a laptop. Install a tagged release straight from GitHub with
+`pip` (Python 3.11 or newer):
 
 ```shell
-uv sync [--extra develop] [--extra notebook]
+pip install "hyphi @ git+https://github.com/nicolashinrichs/HyPhi@v2.2.0"
+```
+
+Heavier parts are optional extras; add the ones you need, or `all` for everything:
+
+| extra | adds | for |
+|---|---|---|
+| `sim` | JAX, jitcdde, SymEngine, SymPy | the Kuramoto simulations |
+| `eeg` | MNE | reading EEG, MEG and fNIRS files |
+| `stats` | statsmodels | mixed-effects tests and power analysis in `hyphi.stats` |
+| `parallel` | Ray | parallel entropy computation |
+| `knn` | PyNNDescent | approximate nearest-neighbour graphs |
+| `viz`, `fmri` | Plotly and seaborn; nilearn and nibabel | interactive figures; fMRI input |
+
+```shell
+pip install "hyphi[sim,stats] @ git+https://github.com/nicolashinrichs/HyPhi@v2.2.0"
+```
+
+From a clone, `uv` installs the exact locked versions:
+
+```shell
+uv sync [--extra all] [--extra develop] [--extra notebook]
 ```
 
 Use `--extra develop` to install development dependencies (e.g., testing, linting) and `--extra notebook` to install `Jupyter`|`marimo`-related dependencies for running the notebooks in the `tutorials` directory.
@@ -157,9 +180,9 @@ Related benchmarks and applications of components of this toolkit are discussed 
   [*On a Geometry of Interbrain Networks.*](https://openreview.net/pdf?id=ouNpUPdUzH)
   NeurIPS 2025 Workshop on Symmetry and Geometry in Neural Representations (NeurReps).
 
-- **Hinrichs, N., Hartwigsen, G., & Guzmán, N. (2025).**
-  [*Detecting Phase Transitions in EEG Hyperscanning Networks Using Geometric Markers.*](https://osf.io/preprints/osf/abx8u_v1)
-  Open Science Framework (OSF) Preregistration.
+- **Hinrichs, N. (2025; version 2, 2026).**
+  [*Detecting Phase Transitions in EEG Hyperscanning Networks Using Geometric Markers.*](https://osf.io/preprints/osf/abx8u)
+  OSF Preprints.
 
 - **Hinrichs, N., Albarracin, M., Bolis, D., Jiang, Y., Christov-Moore, L., & Schilbach, L. (2025).**
   [*Geometric Hyperscanning under Active Inference.*](https://doi.org/10.48550/arXiv.2506.08599)
@@ -170,8 +193,8 @@ Related benchmarks and applications of components of this toolkit are discussed 
 If you use this software, please cite:
 
 Nicolás Hinrichs, Noah Guzmán, Simon M. Hofmann & Nahid Torbati (2026).
-*HyPhi(Φ): A toolkit for detecting phase transitions in inter-brain networks* (v2.1.0). Zenodo.
-https://doi.org/10.5281/zenodo.20298309
+*HyPhi(Φ): A toolkit for detecting phase transitions in inter-brain networks* (v2.2.0). Zenodo.
+https://doi.org/10.5281/zenodo.18415663
 
 To cite the software in general rather than a specific release, use the concept DOI, which always
 resolves to the latest version: https://doi.org/10.5281/zenodo.18415663
@@ -180,7 +203,7 @@ Machine-readable metadata is in `CITATION.cff`. Citing this work in academic use
 not required; the licence does not condition use on it.
 
 A version-independent (concept) DOI is also available; see the
-[Zenodo record](https://zenodo.org/records/18415664) for the latest release.
+[Zenodo record](https://doi.org/10.5281/zenodo.18415663) for the latest release.
 
 ## Contributors/Collaborators
 
