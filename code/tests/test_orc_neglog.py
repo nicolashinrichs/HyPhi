@@ -1,6 +1,6 @@
 """Regression test: Ollivier-Ricci curvature must map coupling SIMILARITY weights to a
-neglog transport DISTANCE before the optimal transport, or it silently computes the wrong
-geometry.
+neglog transport DISTANCE before the optimal transport; otherwise the transport runs on the
+wrong geometry.
 
 GraphRicciCurvature treats the edge ``weight`` as the DISTANCE in its transport shortest
 paths. HyPhi maps ``dist = -log(weight)`` (stronger coupling -> shorter distance).
@@ -51,7 +51,7 @@ def test_transform_formula():
 
 
 def test_default_metric_is_neglog():
-    """The default path must be the reproducible (neglog) one, not the legacy raw path."""
+    """The default metric is neglog."""
     default = {
         tuple(sorted(e)): compute_orc(_graph(), alpha=0.5, base=math.e, exp_power=2.0, method="OTD")[e[0]][e[1]][
             "ricciCurvature"
@@ -72,7 +72,7 @@ def test_neglog_differs_from_raw():
     """The bug this guards against: raw similarity weights give a different (wrong) ORC."""
     neglog, raw = _orc("neglog"), _orc("raw")
     max_diff = max(abs(neglog[k] - raw[k]) for k in neglog)
-    assert max_diff > 1e-2, "neglog and raw ORC are indistinguishable -- the transform is not applied"
+    assert max_diff > 1e-2, "neglog and raw ORC are indistinguishable; the transform is not applied"
 
 
 def test_bad_metric_raises():

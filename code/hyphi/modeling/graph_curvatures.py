@@ -17,7 +17,7 @@ import multiprocessing as mp
 import os
 from types import SimpleNamespace
 
-import GraphRicciCurvature.OllivierRicci as _grc_orc  # noqa: N813 (the module, not the class)
+import GraphRicciCurvature.OllivierRicci as _grc_orc  # noqa: N813 (the module object)
 import networkx as nx
 import numpy as np
 from GraphRicciCurvature.FormanRicci import FormanRicci

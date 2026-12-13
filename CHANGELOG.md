@@ -39,7 +39,7 @@ from those of 2.1.0 and earlier on the same data.
 - `hyphi.simulation.interbrain_noise`: a two-brain simulator for inter-brain curvature under weak
   coupling, with density-matched thresholds (`proportional_threshold`, `bipartite_threshold`), the
   predicted noise share of a window, and `required_window_length`, the shortest window at which
-  coupling rather than sampling noise drives the curvature.
+  coupling drives the curvature.
 
 ### Metadata
 
