@@ -33,6 +33,14 @@ under which settings.
   (`backend="networkx"`) computes unit faces only and falls back to the NumPy backend for area
   faces.
 
+- **Curvature entropies change slightly.** The entropy estimators break ties with a small jitter
+  seeded from the data. The seed, the tie spacing and the jitter now come from the curvature values
+  rounded to 9 decimals (the seed came from the exact bytes before), so last-digit rounding
+  differences, such as those a uniform gain leaves in gain-invariant curvatures, give exactly the
+  same entropy. Entropy values therefore differ slightly from 2.2.0. The Kozachenko-Leonenko
+  estimator (`kozachenko`) also no longer adds infomeasure's own unseeded noise of `1e-10`, so it
+  returns the same value on every run.
+
 ### Fixes
 
 - **Ollivier-Ricci on binary graphs.** In 2.2.0, `metric="neglog"` turned a weight of 1 into a

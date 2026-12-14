@@ -15,6 +15,7 @@ from hyphi import backends
 from hyphi.analyses import prune_graph_by_weight
 from hyphi.benchmarks import curvature_entropy_matrix
 from hyphi.modeling.curvatures import compute_forman_curvature
+from hyphi.modeling.entropies import ESTIMATORS, _dither
 from hyphi.modeling.graph_curvatures import compute_afrc, compute_frc, compute_orc, extract_curvatures
 from hyphi.simulation.interbrain_noise import (
     augmented_forman,
@@ -24,10 +25,12 @@ from hyphi.simulation.interbrain_noise import (
 )
 
 GAINS = [0.05, 0.5, 3.0, 40.0]
+# Every registered estimator that scores a curvature distribution ("kde" is an alias of "kde_plugin").
+CURVATURE_ESTIMATORS = tuple(name for name in ESTIMATORS if name not in {"kde", "von_neumann"})
 TOL = 1e-10
 INVARIANT_TOL = 1e-9  # curvatures equal to rounding under a gain
 CHANGED = 1e-2  # a read-out that depends on the gain moves by more than this
-ENTROPY_TOL = 1e-2  # see test_curvature_entropy_is_gain_invariant
+ENTROPY_TOL = 1e-12
 MIN_CURVATURE = 0.1  # the 2.2.0 neglog bug set every binary-graph curvature to 0
 
 
@@ -181,20 +184,28 @@ def test_frc_1d_is_gain_invariant(c):
     assert np.allclose(backends.forman_curvature(_scaled(g, c), "1d", backend="numpy"), k0, atol=INVARIANT_TOL)
 
 
-@pytest.mark.parametrize("c", [0.5, 3.0])
+@pytest.mark.parametrize("c", GAINS)
 def test_curvature_entropy_is_gain_invariant(c):
     """The entropies follow the invariant curvatures.
 
-    The curvatures agree to rounding (tests above). The estimators dither ties with jitter seeded
-    from the bytes of the curvature array, so a last-bit rounding difference draws different
-    jitter; the tolerance allows for that and stays well below the spread across the series.
+    The curvatures agree to rounding (tests above), and the tie-breaking jitter is seeded from the
+    rounded values, so the entropies agree to rounding too.
     """
     series = [_weighted(n=16, k=4, p=p, seed=i) for i, p in enumerate((0.0, 0.2, 0.6))]
-    kw = {"curvatures": ("frc", "afrc", "orc"), "estimators": ("kde_plugin", "kozachenko")}
+    kw = {"curvatures": ("frc", "afrc", "orc"), "estimators": CURVATURE_ESTIMATORS}
     m0 = curvature_entropy_matrix(series, **kw)
     mc = curvature_entropy_matrix([_scaled(g, c) for g in series], **kw)
     cols = ["mean_entropy", "std_entropy", "entropy_range"]
-    assert np.allclose(mc[cols].to_numpy(), m0[cols].to_numpy(), atol=ENTROPY_TOL, equal_nan=True)
+    assert np.allclose(mc[cols].to_numpy(), m0[cols].to_numpy(), rtol=0, atol=ENTROPY_TOL, equal_nan=True)
+
+
+def test_dither_ignores_last_digit_differences():
+    """The jitter seed and gap come from rounded values, with -0.0 and 0.0 alike."""
+    rng = np.random.default_rng(0)
+    k = np.concatenate([rng.normal(size=50), [0.0, 0.0, 3.0]])
+    k_noisy = k * (1 + 1e-14)
+    k_noisy[-3] = -0.0
+    assert np.array_equal(_dither(k_noisy), _dither(k))
 
 
 # --- not invariant (documented) ---------------------------------------------------
