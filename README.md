@@ -1,12 +1,18 @@
 # HyPhi(Φ)
 
-![Last update](https://img.shields.io/badge/last_update-Jun_04,_2026-green)
+![Last update](https://img.shields.io/badge/last_update-Dec_14,_2026-green)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.18415663.svg)](https://doi.org/10.5281/zenodo.18415663)
-![Last update](https://img.shields.io/badge/version-v.2.3.0-blue)
+[![PyPI](https://img.shields.io/pypi/v/hyphi)](https://pypi.org/project/hyphi/)
 [![🚀 scilaunch](https://img.shields.io/badge/based%20on-🚀%20scilaunch-salmon "🚀")](https://shescher.github.io/scilaunch/)
 
 ***
 A Python package for hyperscanning data analysis by tracking inter-brain network curvature and its entropy distribution.
+
+```shell
+pip install hyphi
+```
+
+Python 3.11 or newer; optional extras and other routes are under [Install](#install-the-hyphi-package).
 
 ## Overview
 
@@ -40,20 +46,19 @@ The same pipeline drawn end to end, with HyPyP and MNE as the upstream synchrony
 sits downstream of:
 
 ```mermaid
-flowchart TD
-    subgraph upstream["Upstream synchrony (HyPyP / MNE, complementary)"]
-        MOD["Modalities: EEG, MEG, fNIRS, fMRI"]
-        PRE["Preprocessing: filtering, ICA, artifact rejection"]
-        MOD --> PRE
+flowchart LR
+    subgraph upstream["Upstream synchrony (HyPyP / MNE)"]
+        direction TB
+        MOD["Modalities<br/>EEG, MEG, fNIRS, fMRI"] --> PRE["Preprocessing<br/>filtering, ICA,<br/>artifact rejection"]
     end
-    SIM["Simulation ground truth: Kuramoto and Watts-Strogatz"]
-    PRE --> CONN["Connectivity matrix (PLV, wPLI, correlation, CCORR)"]
+    SIM["Simulation ground truth<br/>Kuramoto, Watts-Strogatz"]
+    PRE --> CONN["Connectivity matrix<br/>PLV, wPLI, correlation,<br/>CCORR"]
     SIM --> CONN
-    CONN --> WIN["Sliding-window graphs (windows x nodes x nodes)"]
-    WIN --> CURV["Discrete Ricci curvature (FRC, AFRC, ORC)"]
-    CURV --> DIST["Curvature distribution"]
-    DIST --> ENT["Entropy and quantiles"]
-    ENT --> PT["Phase-transition detection"]
+    CONN --> WIN["Sliding-window graphs<br/>windows x nodes x nodes"]
+    WIN --> CURV["Discrete Ricci curvature<br/>FRC, AFRC, ORC"]
+    CURV --> DIST["Curvature<br/>distribution"]
+    DIST --> ENT["Entropy and<br/>quantiles"]
+    ENT --> PT["Phase-transition<br/>detection"]
 ```
 
 HyPyP measures how much synchrony there is; HyPhi adds the geometry of how that synchrony is
