@@ -47,14 +47,23 @@ F(u, v) = 4 - sqrt(w(e)) * ( S(u) + S(v) )                              (1d)
 
 which every backend computes: one reciprocal-sqrt per edge, one scatter-add to
 accumulate `S` per node, one gather, one fused multiply-add. The augmented notion
-(AFRC) additionally needs the per-edge triangle count and a face-restricted
-weight sum; the NumPy backend computes both with two sparse matrix products
-(`A @ A` for triangle counts, `M @ A` for the face-restricted weight sums with
+(AFRC) additionally needs the per-edge triangle sums and a face-restricted
+weight sum; the NumPy backend computes them with sparse matrix products
+(`A @ A` for triangle counts, `B @ B` with `B[u, x] = w(u, x)^(-2/3)` for the
+area-face sums, `M @ A` for the face-restricted weight sums with
 `M[u, x] = 1 / sqrt(w(u, x))`), giving
 
 ```
-F_aug(u, v) = |face| * w(e)^2 + 2 - sqrt(w(e)) * |T_u + T_v|            (augmented)
+F_aug(u, v) = w(e)^(4/3) * sum_x (w(u, x) w(v, x))^(-2/3)
+              + 2 - sqrt(w(e)) * |T_u + T_v|                              (augmented, area faces)
+F_aug(u, v) = |face| * w(e)^2 + 2 - sqrt(w(e)) * |T_u + T_v|            (augmented, unit faces)
 ```
+
+Area faces (`face_weight="area"`, the default since 2.3.0) make the curvature
+invariant to a common gain on all weights (see [Gain invariance](gain-invariance.md));
+unit faces are the `GraphRicciCurvature` value, and the reference backend computes
+them only, so `face_weight="area"` on the reference backend falls back to NumPy.
+The two agree on binary graphs.
 
 These identities are validated bit-for-bit against the reference loop in
 `code/tests/test_backends.py` and in the benchmark below.
