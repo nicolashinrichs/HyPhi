@@ -32,8 +32,10 @@ parity tests (``code/tests/test_backends.py``) and reproduced in
 
 The ``augmented`` notion (AFRC) additionally needs the per-edge triangle count
 and a face-restricted weight sum; it is provided on the NumPy backend via sparse
-operations and otherwise falls back to the reference, which the dispatcher
-handles transparently.
+operations, and the dispatcher routes it there from the backends that implement
+``1d`` only. Its default triangle weight is the area face ``(w_e w_a w_b)^(2/3)``
+(``face_weight="area"``), which makes it invariant to a common gain on all edge
+weights; ``face_weight="unit"`` gives the ``GraphRicciCurvature`` value.
 """
 
 from __future__ import annotations
@@ -81,7 +83,7 @@ class CurvatureBackend(ABC):
         """
 
     @abstractmethod
-    def forman_curvature(self, graph: GraphArrays, method: str = "1d") -> np.ndarray:
+    def forman_curvature(self, graph: GraphArrays, method: str = "1d", face_weight: str = "area") -> np.ndarray:
         """
         Compute per-edge Forman-Ricci curvature.
 
@@ -92,6 +94,11 @@ class CurvatureBackend(ABC):
         method : {"1d", "augmented"}
             Curvature notion. ``"1d"`` is the closed form above; ``"augmented"``
             adds triangle/face corrections.
+        face_weight : {"area", "unit"}
+            Triangle weight for ``"augmented"`` (ignored by ``"1d"``). ``"area"`` (default)
+            weights a triangle by ``(w_e w_a w_b)^(2/3)`` and keeps the curvature invariant to a
+            common gain ``w -> c * w``; ``"unit"`` is the ``GraphRicciCurvature`` convention
+            (every triangle has weight 1). The two agree on binary graphs.
 
         Returns
         -------

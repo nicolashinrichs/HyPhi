@@ -11,7 +11,11 @@ from hyphi.modeling.graph_curvatures import compute_orc
 g = nx.Graph()
 g.add_weighted_edges_from([(0, 1, 0.9), (1, 2, 0.5), (2, 3, 0.7), (3, 0, 0.4), (0, 2, 0.3), (1, 3, 0.6)])
 h = compute_orc(g, method="OTD")
-print(json.dumps({f"{u}-{v}": d["ricciCurvature"] for u, v, d in h.edges(data=True)}))
+# A second, larger graph in the same process: the library's per-node caches must not carry over.
+k = compute_orc(nx.karate_club_graph(), method="OTD")
+out = {f"{u}-{v}": d["ricciCurvature"] for u, v, d in h.edges(data=True)}
+out.update({f"k{u}-{v}": d["ricciCurvature"] for u, v, d in k.edges(data=True)})
+print(json.dumps(out))
 """
 
 

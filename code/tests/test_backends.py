@@ -56,9 +56,17 @@ def test_known_answer_complete_unweighted():
 @pytest.mark.parametrize("method", ["1d", "augmented"])
 def test_numpy_parity_with_reference(method):
     g = _weighted_ws()
-    ref = backends.forman_curvature(g, method, backend="networkx")
-    got = backends.forman_curvature(g, method, backend="numpy")
+    # The reference library has unit triangle weights only.
+    ref = backends.forman_curvature(g, method, backend="networkx", face_weight="unit")
+    got = backends.forman_curvature(g, method, backend="numpy", face_weight="unit")
     assert np.max(np.abs(got - ref)) < 1e-10
+
+
+def test_area_faces_fall_back_from_reference_to_numpy():
+    g = _weighted_ws()
+    with pytest.warns(UserWarning, match="falling back"):
+        got = backends.forman_curvature(g, "augmented", backend="networkx", warn_fallback=True)
+    assert np.array_equal(got, backends.forman_curvature(g, "augmented", backend="numpy"))
 
 
 def test_mlx_parity_with_reference_float32():
@@ -129,8 +137,8 @@ def test_method_fallback_is_transparent():
     if "mlx" not in backends.available_backends():
         pytest.skip("MLX/Metal backend not available on this machine")
     g = _weighted_ws()
-    ref = backends.forman_curvature(g, "augmented", backend="networkx")
-    got = backends.forman_curvature(g, "augmented", backend="mlx")
+    ref = backends.forman_curvature(g, "augmented", backend="networkx", face_weight="unit")
+    got = backends.forman_curvature(g, "augmented", backend="mlx", face_weight="unit")
     assert np.max(np.abs(got - ref)) < 1e-10
 
 

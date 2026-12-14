@@ -17,12 +17,13 @@ try:
     import plotly.graph_objects as go  # ty: ignore[unresolved-import]  # optional viz dep
 except ModuleNotFoundError:
     go = None
-from GraphRicciCurvature.FormanRicci import FormanRicci
 from GraphRicciCurvature.OllivierRicci import OllivierRicci
 from scipy import linalg
 from scipy.stats import spearmanr
 from sklearn.metrics.pairwise import cosine_similarity, euclidean_distances
 from sklearn.neighbors import NearestNeighbors
+
+from hyphi.modeling.graph_curvatures import compute_frc
 
 # %% Module-level constants
 
@@ -110,22 +111,24 @@ def compute_ricci_curvature(adj_mat: np.ndarray, threshold: float = 0.5, alpha: 
     return ricci_curvtures, g_generated
 
 
-def compute_forman_curvature(adj_mat: np.ndarray, threshold: float = 0.5):
+def compute_forman_curvature(adj_mat: np.ndarray, threshold: float = 0.5, face_weight: str = "area"):
     """
-    Compute Forman-Ricci curvature (FRC) from a thresholded adjacency matrix.
+    Compute augmented Forman-Ricci curvature (FRC) from a thresholded adjacency matrix.
 
     This keeps the raw (post-threshold) adjacency values as edge weights, so FRC here runs on
     the weighted graph. Like the weight choice in ``compute_ricci_curvature`` this is incidental
     (Forman curvature is defined for unweighted graphs too). FRC is an unbounded algebraic sum,
     so its magnitudes are not directly comparable to the normalized Ollivier-Ricci ratio; see
     the note in ``compute_ricci_curvature`` for how to compare them (min-max normalize or rank).
+
+    The curvature is the augmented notion (the ``GraphRicciCurvature`` default). ``face_weight``
+    sets its triangle weight as in :func:`hyphi.modeling.graph_curvatures.compute_frc`: ``"area"``
+    (default since 2.3.0) or ``"unit"`` (the value before 2.3.0).
     """
     adjacency_matrix = np.copy(adj_mat)
     adjacency_matrix[adj_mat > threshold] = 0
     G_generated: nx.Graph = nx.from_numpy_array(adjacency_matrix)
-    frc = FormanRicci(G=G_generated, verbose="TRACE")
-    frc.compute_ricci_curvature()
-    G_frc: nx.Graph = frc.G.copy()  # save an intermediate result
+    G_frc: nx.Graph = compute_frc(G_generated, method="augmented", face_weight=face_weight)
     forman_curvtures = np.array(list(nx.get_edge_attributes(G_frc, "formanCurvature").values()))
     return forman_curvtures, G_frc
 

@@ -239,14 +239,15 @@ def forman_ricci_flow(
     delta: float,
     method: str,
     weight: str = "weight",
+    face_weight: str = "area",
 ) -> nx.Graph:
-    """Compute the Forman-Ricci flow on a graph."""
+    """Compute the Forman-Ricci flow on a graph (``face_weight``: see ``compute_frc``)."""
     G = graph.copy()
     eps = 1e-12
     normalized_weight = float(max(1, G.number_of_edges()))
 
     if not nx.get_edge_attributes(G, "formanCurvature"):
-        G = compute_frc(G, method=method)
+        G = compute_frc(G, method=method, face_weight=face_weight)
 
     if not nx.get_edge_attributes(G, "original_FRC"):
         for u, v in G.edges():
@@ -268,7 +269,7 @@ def forman_ricci_flow(
             weights[edge] = max(eps, weights[edge] * scale)
         nx.set_edge_attributes(G, values=weights, name=weight)
 
-        G = compute_frc(G, method=method)
+        G = compute_frc(G, method=method, face_weight=face_weight)
         rc = nx.get_edge_attributes(G, "formanCurvature")
         if not rc or (max(rc.values()) - min(rc.values()) < delta):
             break
@@ -337,7 +338,11 @@ def parse_args() -> argparse.Namespace:
         "--plv-threshold",
         type=float,
         default=None,
-        help="Optional PLV threshold (e.g., 0.2) to sparsify merged graphs.",
+        help=(
+            "Optional absolute PLV threshold (e.g., 0.2) to sparsify merged graphs. An absolute threshold "
+            "(like the complete graph it replaces) carries the overall coupling level into the curvature; "
+            "a proportional (fixed-density) threshold does not. See docs/gain-invariance.md."
+        ),
     )
     parser.add_argument("--viz-dirname", type=str, default="visualizations")
     parser.add_argument(
@@ -359,6 +364,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--flow-step", type=float, default=1.0)
     parser.add_argument("--flow-delta", type=float, default=1e-4)
     parser.add_argument("--flow-method", choices=["1d", "augmented"], default="1d")
+    parser.add_argument(
+        "--face-weight",
+        choices=["area", "unit"],
+        default="area",
+        help="Triangle weight of augmented Forman: area (gain-invariant, default) or unit (before 2.3.0).",
+    )
     parser.add_argument("--max-windows", type=int, default=None)
     return parser.parse_args()
 
@@ -554,7 +565,7 @@ def main() -> None:
         if connectome_w is not None:
             attach_connectome_weights(agg_graph, connectome_w, nodes_per_run, runs)
 
-        forman_graph = compute_frc(agg_graph.copy(), method=args.flow_method)
+        forman_graph = compute_frc(agg_graph.copy(), method=args.flow_method, face_weight=args.face_weight)
         graph_flow = forman_ricci_flow(
             graph=forman_graph,
             iterations=args.flow_iterations,
@@ -562,6 +573,7 @@ def main() -> None:
             delta=args.flow_delta,
             method=args.flow_method,
             weight="weight",
+            face_weight=args.face_weight,
         )
 
         base = output_dir / f"window_{widx:02d}"

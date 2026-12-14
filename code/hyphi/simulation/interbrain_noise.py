@@ -33,6 +33,9 @@ import numpy as np
 from scipy.optimize import brentq
 from scipy.stats import norm
 
+from hyphi.backends.cpu_numpy import NumpyBackend
+from hyphi.backends.graph_io import GraphArrays
+
 __all__ = [
     "augmented_forman",
     "bipartite_threshold",
@@ -93,36 +96,19 @@ def bipartite_threshold(c: np.ndarray, n_regions: int, density: float = 0.2) -> 
 
 def augmented_forman(w: np.ndarray, face_weight: str = "area") -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
-    Augmented Forman-Ricci curvature of every edge, with unit node weights.
+    Augmented Forman-Ricci curvature of every edge of a dense weight matrix, with unit node weights.
 
     ``face_weight="area"`` weights a triangle by ``(w_e w_ux w_vx)^(2/3)``, which makes the curvature
-    invariant to a common gain on all weights; ``"unit"`` gives every triangle weight 1.
+    invariant to a common gain on all weights; ``"unit"`` gives every triangle weight 1. Entries
+    ``<= 0`` and the diagonal are not edges. This is the NumPy backend kernel
+    (:func:`hyphi.backends.forman_curvature` with ``method="augmented"``) on the matrix's edges.
 
     Returns ``(ei, ej, curvature)`` in row-major upper-triangle edge order.
     """
     w = np.asarray(w, dtype=float)
-    a = (w > 0).astype(float)
-    np.fill_diagonal(a, 0.0)
-    w = w * a
     ei, ej = np.nonzero(np.triu(w, 1) > 0)
-    we = w[ei, ej]
-    if we.size == 0:
-        return ei, ej, np.zeros(0)
-    safe = np.where(a > 0, w, 1.0)
-    m = np.where(a > 0, 1.0 / np.sqrt(safe), 0.0)
-    s = m.sum(axis=1)
-    sq = np.sqrt(we)
-    p = m @ a
-    inv = 1.0 / sq
-    parallel = sq * np.abs((s[ei] - inv - p[ei, ej]) + (s[ej] - inv - p[ej, ei]))
-    if face_weight == "unit":
-        face = (a @ a)[ei, ej] * we * we
-    elif face_weight == "area":
-        b = np.where(a > 0, safe ** (-2.0 / 3.0), 0.0)
-        face = we ** (4.0 / 3.0) * (b @ b)[ei, ej]
-    else:
-        raise ValueError(f"Unknown face_weight {face_weight!r}; expected 'area' or 'unit'.")
-    return ei, ej, face + 2.0 - parallel
+    graph = GraphArrays(n_nodes=w.shape[0], ei=ei, ej=ej, we=w[ei, ej], node_order=list(range(w.shape[0])))
+    return ei, ej, NumpyBackend().forman_curvature(graph, method="augmented", face_weight=face_weight)
 
 
 def _inter_pattern(w: np.ndarray, n_regions: int, face_weight: str) -> tuple[np.ndarray, np.ndarray]:

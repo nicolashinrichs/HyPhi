@@ -62,7 +62,12 @@ class MlxBackend(CurvatureBackend):
             return False
         return True
 
-    def forman_curvature(self, graph: GraphArrays, method: str = "1d") -> np.ndarray:
+    def forman_curvature(
+        self,
+        graph: GraphArrays,
+        method: str = "1d",
+        face_weight: str = "area",  # noqa: ARG002 (used by augmented only, which this backend rejects)
+    ) -> np.ndarray:
         """
         Per-edge 1d Forman curvature on the Metal GPU (float32).
 

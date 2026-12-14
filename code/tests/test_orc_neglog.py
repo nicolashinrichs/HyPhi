@@ -1,12 +1,12 @@
 """Regression test: Ollivier-Ricci curvature must map coupling SIMILARITY weights to a
-neglog transport DISTANCE before the optimal transport; otherwise the transport runs on the
+transport DISTANCE before the optimal transport; otherwise the transport runs on the
 wrong geometry.
 
 GraphRicciCurvature treats the edge ``weight`` as the DISTANCE in its transport shortest
-paths. HyPhi maps ``dist = -log(weight)`` (stronger coupling -> shorter distance).
-``compute_orc``/``get_orc`` default to ``metric="neglog"`` for this reason; ``metric="raw"``
-keeps the pre-2.2.0 behaviour, which is incorrect for similarity weights. See
-``_orc_distance_graph``.
+paths. HyPhi maps similarity to length (stronger coupling -> shorter distance):
+``metric="inverse"`` (``1 / w``, the default since 2.3.0) or ``metric="neglog"``
+(``-log(w)``, the 2.2.0 default, tested here against a golden). ``metric="raw"`` keeps the
+pre-2.2.0 behaviour, which is incorrect for similarity weights. See ``_orc_distance_graph``.
 """
 
 import math
@@ -14,7 +14,7 @@ import math
 import networkx as nx
 import pytest
 
-from hyphi.modeling.graph_curvatures import _orc_distance_graph, compute_orc
+from hyphi.modeling.graph_curvatures import _GRC_MIN_LENGTH, _orc_distance_graph, compute_orc
 
 # A small fixed coupling-similarity graph and the neglog ORC it must reproduce
 # (alpha=0.5, exp_power=2.0, method="OTD"). Regenerate GOLDEN only if the
@@ -38,28 +38,36 @@ def _graph():
 
 
 def _orc(metric):
-    h = compute_orc(_graph(), alpha=0.5, base=math.e, exp_power=2.0, method="OTD", metric=metric)
+    kwargs = {} if metric is None else {"metric": metric}
+    h = compute_orc(_graph(), alpha=0.5, base=math.e, exp_power=2.0, method="OTD", **kwargs)
     return {tuple(sorted(e)): h[e[0]][e[1]]["ricciCurvature"] for e in h.edges()}
 
 
 def test_transform_formula():
-    """weight clipped to [1e-6, 1-1e-9], dist = -log(w), floored at 1e-9."""
+    """neglog: weight clipped to [1e-6, 1], dist = -log(w), floored at 1e-6; inverse: dist = 1 / w."""
     h = _orc_distance_graph(_graph(), "neglog")
     for u, v, w in _EDGES:
-        expected = max(-math.log(min(max(w, 1e-6), 1.0 - 1e-9)), 1e-9)
+        expected = max(-math.log(min(max(w, 1e-6), 1.0)), 1e-6)
         assert h[u][v]["weight"] == pytest.approx(expected, abs=1e-12)
+    h = _orc_distance_graph(_graph(), "inverse")
+    for u, v, w in _EDGES:
+        assert h[u][v]["weight"] == pytest.approx(1.0 / w, abs=1e-12)
 
 
-def test_default_metric_is_neglog():
-    """The default metric is neglog."""
-    default = {
-        tuple(sorted(e)): compute_orc(_graph(), alpha=0.5, base=math.e, exp_power=2.0, method="OTD")[e[0]][e[1]][
-            "ricciCurvature"
-        ]
-        for e in _graph().edges()
-    }
-    for k, v in _GOLDEN.items():
-        assert default[k] == pytest.approx(v, abs=1e-4)
+def test_neglog_length_stays_above_the_library_cut_off():
+    """A weight of 1 (or more) must not fall below GraphRicciCurvature's 1e-7 length cut-off."""
+    g = nx.Graph()
+    g.add_edge(0, 1, weight=1.0)
+    g.add_edge(1, 2, weight=5.0)
+    h = _orc_distance_graph(g, "neglog")
+    assert min(d["weight"] for _, _, d in h.edges(data=True)) > _GRC_MIN_LENGTH
+
+
+def test_default_metric_is_inverse():
+    """The default metric is inverse (since 2.3.0)."""
+    default, inverse = _orc(None), _orc("inverse")
+    for k, v in inverse.items():
+        assert default[k] == pytest.approx(v, abs=1e-12)
 
 
 def test_golden_neglog_orc():
@@ -78,3 +86,12 @@ def test_neglog_differs_from_raw():
 def test_bad_metric_raises():
     with pytest.raises(ValueError):
         _orc_distance_graph(_graph(), "similarity")
+
+
+@pytest.mark.parametrize("w", [0.0, -0.3, math.inf, math.nan])
+def test_inverse_rejects_non_positive_weights(w):
+    """Lengths 1 / w need positive finite weights."""
+    g = _graph()
+    g.add_edge(0, 9, weight=w)
+    with pytest.raises(ValueError, match="positive finite"):
+        _orc_distance_graph(g, "inverse")

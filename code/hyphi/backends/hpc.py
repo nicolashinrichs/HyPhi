@@ -121,8 +121,8 @@ def _series_worker(args):
     from . import forman_curvature  # noqa: PLC0415
 
     warnings.filterwarnings("ignore")
-    graph, method, backend, weight = args
-    return forman_curvature(graph, method=method, backend=backend, weight=weight)
+    graph, method, backend, weight, face_weight = args
+    return forman_curvature(graph, method=method, backend=backend, weight=weight, face_weight=face_weight)
 
 
 def map_curvature_series(
@@ -131,6 +131,7 @@ def map_curvature_series(
     backend: str | None = None,
     weight: str = "weight",
     n_procs: int = 1,
+    face_weight: str = "area",
 ):
     """
     Compute per-edge curvature over a series of graphs, optionally in parallel.
@@ -153,6 +154,8 @@ def map_curvature_series(
         Edge weight attribute.
     n_procs : int
         Outer process parallelism; ``1`` runs in-process.
+    face_weight : {"area", "unit"}
+        Triangle weight for ``method="augmented"``; see :func:`hyphi.backends.forman_curvature`.
 
     Returns
     -------
@@ -170,13 +173,15 @@ def map_curvature_series(
     # backends use the process pool.
     is_gpu = get_backend(backend or "auto").name in _GPU_BACKENDS
     if n_procs <= 1 or len(graphs) <= 1 or is_gpu:
-        return [forman_curvature(g, method=method, backend=backend, weight=weight) for g in graphs]
+        return [
+            forman_curvature(g, method=method, backend=backend, weight=weight, face_weight=face_weight) for g in graphs
+        ]
 
     outer, _ = resolve_concurrency(n_procs, len(graphs))
     limit_blas_threads(1)
     ctx = mp.get_context(_safe_start_method())
     with ctx.Pool(outer, initializer=limit_blas_threads) as pool:
-        return pool.map(_series_worker, [(g, method, backend, weight) for g in graphs])
+        return pool.map(_series_worker, [(g, method, backend, weight, face_weight) for g in graphs])
 
 
 class CurvatureStore:

@@ -38,36 +38,50 @@ def _forman_1d(graph: GraphArrays) -> np.ndarray:
     return 4.0 - np.sqrt(graph.we) * (s[graph.ei] + s[graph.ej])
 
 
-def _forman_augmented(graph: GraphArrays) -> np.ndarray:
+def _forman_augmented(graph: GraphArrays, face_weight: str = "area") -> np.ndarray:
     """
-    Augmented Forman via sparse triangle and face-restricted weight sums.
+    Augmented Forman via sparse triangle and face-restricted weight sums (unit node weights).
 
-    ``F_aug = |face| * w_e^2 + 2 - sqrt(w_e) * |T_u + T_v|`` where ``|face|`` is
-    the per-edge triangle count and ``T_u`` is the inverse-sqrt weight sum over
-    ``u``'s non-triangle, non-``v`` neighbors. Both are obtained from sparse
-    matrix products: ``A @ A`` for triangle counts and ``M @ A`` for the
-    face-restricted weight sums, with ``M[u, x] = 1 / sqrt(w(u, x))``.
+    ``F_aug = sum_f w_e^2 / w_f + 2 - sqrt(w_e) * |T_u + T_v|``, summed over the triangles
+    ``f = (u, v, x)`` on the edge, where ``T_u`` is the inverse-sqrt weight sum over ``u``'s
+    non-triangle, non-``v`` neighbours. ``face_weight`` sets the triangle weight ``w_f``:
+
+    - ``"area"`` (default): ``w_f = (w_e w_ux w_vx)^(2/3)``, so the face term is
+      ``w_e^(4/3) * sum_x (w_ux w_vx)^(-2/3)``. Every term is then invariant to a common gain
+      ``w -> c * w``.
+    - ``"unit"``: ``w_f = 1``, the ``GraphRicciCurvature`` convention, giving ``|face| * w_e^2``.
+      This term grows as ``c^2`` under a common gain.
+
+    The two agree on binary graphs (all weights 1). Triangle counts and face sums come from
+    sparse products: ``A @ A``, ``B @ B`` with ``B[u, x] = w(u, x)^(-2/3)``, and ``M @ A`` for
+    the face-restricted weight sums, with ``M[u, x] = 1 / sqrt(w(u, x))``.
     """
     n = graph.n_nodes
     ei, ej, we = graph.ei, graph.ej, graph.we
     inv_sqrt = 1.0 / np.sqrt(we)
 
-    a = sparse.csr_matrix((np.ones_like(we), (ei, ej)), shape=(n, n))
-    a = a + a.T  # binary adjacency (symmetric)
-    m = sparse.csr_matrix((inv_sqrt, (ei, ej)), shape=(n, n))
-    m = m + m.T  # inverse-sqrt-weight adjacency (symmetric)
+    def sym(values: np.ndarray) -> sparse.csr_matrix:
+        m = sparse.csr_matrix((values, (ei, ej)), shape=(n, n))
+        return (m + m.T).tocsr()
 
-    tri = (a @ a).tocsr()  # common-neighbor counts
-    p = (m @ a).tocsr()  # P[u, v] = sum_x M[u, x] A[v, x] over common neighbors
+    a = sym(np.ones_like(we))  # binary adjacency
+    m = sym(inv_sqrt)  # inverse-sqrt-weight adjacency
+    if face_weight == "unit":
+        face = np.asarray((a @ a)[ei, ej]).ravel() * we * we
+    elif face_weight == "area":
+        b = sym(we ** (-2.0 / 3.0))
+        face = we ** (4.0 / 3.0) * np.asarray((b @ b)[ei, ej]).ravel()
+    else:
+        raise ValueError(f"Unknown face_weight {face_weight!r}; expected 'area' or 'unit'.")
 
-    face = np.asarray(tri[ei, ej]).ravel()
+    p = (m @ a).tocsr()  # P[u, v] = sum_x M[u, x] A[v, x] over common neighbours
     fw_u = np.asarray(p[ei, ej]).ravel()
     fw_v = np.asarray(p[ej, ei]).ravel()
 
     s = _node_inv_sqrt_sum(graph)
     t_u = (s[ei] - inv_sqrt) - fw_u
     t_v = (s[ej] - inv_sqrt) - fw_v
-    return face * we * we + 2.0 - np.sqrt(we) * np.abs(t_u + t_v)
+    return face + 2.0 - np.sqrt(we) * np.abs(t_u + t_v)
 
 
 class NumpyBackend(CurvatureBackend):
@@ -82,12 +96,12 @@ class NumpyBackend(CurvatureBackend):
         """Report availability; NumPy is a hard dependency, so always ``True``."""
         return True
 
-    def forman_curvature(self, graph: GraphArrays, method: str = "1d") -> np.ndarray:
+    def forman_curvature(self, graph: GraphArrays, method: str = "1d", face_weight: str = "area") -> np.ndarray:
         """Per-edge Forman-Ricci curvature; see :class:`CurvatureBackend`."""
         if graph.n_edges == 0:
             return np.zeros(0, dtype=np.float64)
         if method == "1d":
             return _forman_1d(graph)
         if method == "augmented":
-            return _forman_augmented(graph)
+            return _forman_augmented(graph, face_weight)
         raise ValueError(f"Unknown method {method!r}; expected '1d' or 'augmented'.")

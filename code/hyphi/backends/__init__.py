@@ -129,17 +129,18 @@ def _forman_one(
     fallback: CurvatureBackend,
     weight: str,
     warn_fallback: bool,
+    face_weight: str,
 ) -> tuple[GraphArrays, np.ndarray]:
     arrays = graph_to_arrays(graph, weight=weight)
     try:
-        return arrays, backend.forman_curvature(arrays, method=method)
+        return arrays, backend.forman_curvature(arrays, method=method, face_weight=face_weight)
     except NotImplementedError:
         if warn_fallback:
             warnings.warn(
                 f"Backend {backend.name!r} does not implement method={method!r}; falling back to {fallback.name!r}.",
                 stacklevel=3,
             )
-        return arrays, fallback.forman_curvature(arrays, method=method)
+        return arrays, fallback.forman_curvature(arrays, method=method, face_weight=face_weight)
 
 
 def forman_curvature(
@@ -149,6 +150,7 @@ def forman_curvature(
     weight: str = "weight",
     annotate: bool = False,
     warn_fallback: bool = False,
+    face_weight: str = "area",
 ):
     """
     Compute Forman-Ricci curvature for a graph or a series of graphs.
@@ -171,6 +173,11 @@ def forman_curvature(
         return per-edge curvature arrays.
     warn_fallback : bool
         Warn when a backend cannot do ``method`` and the CPU fallback is used.
+    face_weight : {"area", "unit"}
+        Triangle weight for ``method="augmented"`` (ignored by ``"1d"``). ``"area"`` (default,
+        new in 2.3.0) uses ``(w_e w_a w_b)^(2/3)`` and makes the curvature invariant to a common
+        gain ``w -> c * w``; ``"unit"`` reproduces ``GraphRicciCurvature`` and versions before
+        2.3.0. The two agree on binary graphs. 1d Forman is gain-invariant with unit node weights.
 
     Returns
     -------
@@ -206,7 +213,7 @@ def forman_curvature(
 
     results = []
     for g in graphs:
-        arrays, curv = _forman_one(g, method, resolved, fallback, weight, warn_fallback)
+        arrays, curv = _forman_one(g, method, resolved, fallback, weight, warn_fallback, face_weight)
         if annotate:
             gc = g.copy()
             gc.remove_edges_from([(u, v) for u, v in gc.edges() if u == v])
