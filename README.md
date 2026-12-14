@@ -2,7 +2,7 @@
 
 ![Last update](https://img.shields.io/badge/last_update-Jun_04,_2026-green)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.18415663.svg)](https://doi.org/10.5281/zenodo.18415663)
-![Last update](https://img.shields.io/badge/version-v.2.2.0-blue)
+![Last update](https://img.shields.io/badge/version-v.2.3.0-blue)
 [![🚀 scilaunch](https://img.shields.io/badge/based%20on-🚀%20scilaunch-salmon "🚀")](https://shescher.github.io/scilaunch/)
 
 ***
@@ -192,7 +192,7 @@ Related benchmarks and applications of components of this toolkit are discussed 
 If you use this software, please cite:
 
 Nicolás Hinrichs, Noah Guzmán, Simon M. Hofmann & Nahid Torbati (2026).
-*HyPhi(Φ): A toolkit for detecting phase transitions in inter-brain networks* (v2.2.0). Zenodo.
+*HyPhi(Φ): A toolkit for detecting phase transitions in inter-brain networks* (v2.3.0). Zenodo.
 https://doi.org/10.5281/zenodo.18415663
 
 To cite the software in general rather than a specific release, use the concept DOI, which always
