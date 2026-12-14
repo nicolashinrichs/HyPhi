@@ -1,5 +1,71 @@
 # Changelog
 
+## 2.3.0
+
+### Curvature values change
+
+The defaults of Ollivier-Ricci and augmented Forman-Ricci curvature change, so their values from
+2.3.0 differ from those of 2.2.0 on weighted graphs. 1d Forman-Ricci curvature is unchanged. Both
+new defaults make the curvature invariant to a uniform gain, that is to multiplying every edge weight
+by the same factor; see the new page `docs/gain-invariance.md` for which read-outs are invariant and
+under which settings.
+
+- **Ollivier-Ricci: edge length `1 / w`.** `compute_orc`, `compute_orc_vec`, `get_orc` and
+  `get_orc_vec` now map a coupling weight `w` to the transport length `1 / w` (`metric="inverse"`,
+  the new default), so stronger coupling is still shorter. With the default uniform walk masses
+  (`exp_power=0`) the curvature is then invariant to a uniform gain. For the 2.2.0 values pass
+  `metric="neglog"` (length `-log(w)`); `metric="raw"` remains available. `metric="inverse"`
+  raises a `ValueError` for a zero, negative or non-finite weight. The `*_vec` functions now take
+  `metric` too.
+- **Augmented Forman-Ricci: area faces.** A triangle now has weight `(w_a w_b w_c)^(2/3)`
+  (`face_weight="area"`, the new default), which makes augmented Forman-Ricci curvature invariant
+  to a uniform gain with unit node weights. For the 2.2.0 values, which use GraphRicciCurvature's
+  unit faces, pass `face_weight="unit"`. The option applies everywhere augmented Forman is
+  computed: `compute_afrc`, `compute_afrc_vec`, `compute_frc` and `compute_frc_vec` with
+  `method="augmented"`, `hyphi.backends.forman_curvature` and `map_curvature_series`, the `"afrc"`
+  option of `curvature_entropy_matrix`, `modeling.curvatures.compute_forman_curvature`,
+  `forman_ricci_flow` (and `--face-weight` of `ricci_flow_analysis`), and
+  `simulation.interbrain_noise.augmented_forman`, which now shares the NumPy backend kernel. On
+  binary graphs (all weights 1) area and unit faces give identical values, equal to
+  GraphRicciCurvature's.
+- Area faces need unit node weights and strictly positive edge weights; a graph with other node
+  weights raises a `ValueError` (use `face_weight="unit"` for it). The reference backend
+  (`backend="networkx"`) computes unit faces only and falls back to the NumPy backend for area
+  faces.
+
+- **Curvature entropies change slightly.** The entropy estimators break ties with a small jitter
+  seeded from the data. The seed, the tie spacing and the jitter now come from the curvature values
+  rounded to 9 decimals (the seed came from the exact bytes before), so last-digit rounding
+  differences, such as those a uniform gain leaves in gain-invariant curvatures, give exactly the
+  same entropy. Entropy values therefore differ slightly from 2.2.0. The Kozachenko-Leonenko
+  estimator (`kozachenko`) also no longer adds infomeasure's own unseeded noise of `1e-10`, so it
+  returns the same value on every run.
+
+### Fixes
+
+- **Ollivier-Ricci on binary graphs.** In 2.2.0, `metric="neglog"` turned a weight of 1 into a
+  length of `1e-9`, below GraphRicciCurvature's cut-off of `1e-7`, so every such edge silently got
+  curvature 0 (for example every edge of a graph with all weights 1). The `-log` length is now
+  floored at `1e-6`, so weights of 1 or more give a proper curvature. An edge without a weight
+  attribute now counts as weight 1 under `metric="neglog"` (it counted as `1e-6` before).
+- **Ollivier-Ricci in one process.** On the one-process path (Windows, or `HYPHI_ORC_SERIAL=1`),
+  GraphRicciCurvature's per-node caches carried over from one graph to the next, so the second and
+  later graphs of a session could get wrong values, or an `IndexError`. HyPhi now clears them for
+  each graph.
+
+### Documentation
+
+- New page: gain invariance. Notes in the docstrings of the curvature functions,
+  `prune_graph_by_weight`, `build_sliding_window_graphs` and `eigen_in_time`, in the dual-EEG
+  tutorial and in the Ricci-flow guide: complete graphs and proportional thresholds keep the edge
+  set independent of a uniform gain, absolute thresholds (`prune_graph_by_weight`,
+  `--plv-threshold`) do not, and Laplacian read-outs (Fiedler value, eigengap) scale with the gain.
+- The README shows `pip install hyphi`.
+
+### Metadata
+
+- Version 2.3.0 in `pyproject.toml` and `CITATION.cff`.
+
 ## 2.2.0
 
 ### Curvature values change

@@ -180,6 +180,16 @@ uv run python run_pipeline.py
 
 Outputs land in `results/your-study/`.
 
+**Coupling level and graph construction.** `sliding_window_plv` builds complete graphs: every
+channel pair is an edge, whatever its PLV. The default curvatures (1d Forman, augmented Forman with
+area faces, Ollivier-Ricci with `1 / w` lengths) do not change when every weight is multiplied by
+the same factor, so on these graphs the entropy compares the pattern of coupling across windows and
+conditions, not its overall level. The level does enter if you threshold at an absolute PLV value
+(`hyphi.analyses.prune_graph_by_weight`, `--plv-threshold` of `ricci_flow_analysis`), or use a
+read-out that depends on it (`metric="neglog"`, `face_weight="unit"`, Laplacian eigenvalues). A
+proportional threshold, which keeps a fixed share of the strongest edges, keeps the level out by
+construction. See the [gain-invariance page](../docs/gain-invariance.md).
+
 ## 5. Curvature, entropy, and null-model variants
 
 The pipeline above defaults to Forman-Ricci curvature, KDE-plugin entropy, and the
@@ -190,8 +200,8 @@ phase-randomisation surrogate.  Swap any of these out:
 | Function                                          | Notes                                            |
 |---------------------------------------------------|--------------------------------------------------|
 | `hyphi.modeling.graph_curvatures.compute_frc_vec` | Forman-Ricci.  Default; fastest.                 |
-| `hyphi.modeling.graph_curvatures.compute_afrc_vec`| Augmented Forman-Ricci (triangles + quads).      |
-| `hyphi.modeling.graph_curvatures.compute_orc_vec` | Ollivier-Ricci.  Slowest (~10× FRC).             |
+| `hyphi.modeling.graph_curvatures.compute_afrc_vec`| Augmented Forman-Ricci (triangles; area faces).  |
+| `hyphi.modeling.graph_curvatures.compute_orc_vec` | Ollivier-Ricci (`1 / w` lengths). Slowest (~10× FRC). |
 
 ### 5.2 Entropy estimators
 

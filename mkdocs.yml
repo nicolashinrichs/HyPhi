@@ -19,6 +19,7 @@ nav:
   - Guides:
       - Ricci-Flow analysis: ricci-flow.md
       - Acceleration: acceleration.md
+      - Gain invariance: gain-invariance.md
   - API:
       - hyphi.analyses: api/analyses.md
       - hyphi.benchmarks: api/benchmarks.md

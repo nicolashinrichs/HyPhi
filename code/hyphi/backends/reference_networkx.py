@@ -37,8 +37,18 @@ class NetworkxBackend(CurvatureBackend):
         """Report availability; ``GraphRicciCurvature`` is a hard dependency, so always ``True``."""
         return True
 
-    def forman_curvature(self, graph: GraphArrays, method: str = "1d") -> np.ndarray:
-        """Per-edge curvature from the reference loop, in ``graph`` edge order."""
+    def forman_curvature(self, graph: GraphArrays, method: str = "1d", face_weight: str = "area") -> np.ndarray:
+        """Per-edge curvature from the reference loop, in ``graph`` edge order.
+
+        The reference library has unit triangle weights only, so ``method="augmented"`` with
+        ``face_weight="area"`` raises ``NotImplementedError`` and the dispatcher computes it on
+        the NumPy backend. Pass ``face_weight="unit"`` for the reference augmented value.
+        """
+        if method == "augmented" and face_weight != "unit":
+            raise NotImplementedError(
+                f"NetworkxBackend computes augmented Forman with face_weight='unit' only; got {face_weight!r}. "
+                "The dispatcher falls back to the NumPy backend."
+            )
         g = nx.Graph()
         g.add_nodes_from(range(graph.n_nodes))
         for u, v, w in zip(graph.ei.tolist(), graph.ej.tolist(), graph.we.tolist(), strict=True):

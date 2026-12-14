@@ -42,6 +42,15 @@ def build_sliding_window_graphs(connectivity_matrix: np.ndarray) -> list[nx.Grap
         One weighted graph per window, with edge weights set to the absolute values
         of the connectivity matrix entries.
 
+    Notes
+    -----
+    The graphs are complete: every nonzero entry is an edge, at any coupling level. A common
+    gain on all entries leaves the edge set alone, so the default curvatures (1d Forman,
+    area-face augmented Forman, inverse-length Ollivier-Ricci) do not change, while neglog
+    Ollivier-Ricci, unit-face augmented Forman and Laplacian eigenvalues do. Thresholding with an
+    absolute cut-off (``prune_graph_by_weight``) makes the edge set depend on the coupling level;
+    a proportional (fixed-density) threshold does not. See ``docs/gain-invariance.md``.
+
     """
     if connectivity_matrix.ndim == _SINGLE_WINDOW_NDIM:
         connectivity_matrix = connectivity_matrix[np.newaxis, :, :]
@@ -134,6 +143,14 @@ def prune_graph_by_weight(
     -------
     nx.Graph
         New graph of the same class as ``G``.
+
+    Notes
+    -----
+    This is an absolute threshold: which edges survive depends on the overall coupling level, so
+    the pruned graph (and any curvature on it) changes when all weights are multiplied by a common
+    gain. For a gain-free graph keep a fixed share of the strongest edges instead (a proportional
+    threshold, e.g. ``hyphi.simulation.interbrain_noise.proportional_threshold``). See
+    ``docs/gain-invariance.md``.
 
     """
     H_pruned = G.__class__()

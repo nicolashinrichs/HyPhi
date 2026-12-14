@@ -73,6 +73,13 @@ def eigen_in_time(matrices: np.ndarray, plot=False, fs=1):
         always 0) was just the negated Fiedler value (resolves issue #70). NaN where a matrix has
         fewer than three nodes (no lambda_3).
 
+    Notes
+    -----
+    The Laplacian ``L = D - A`` is linear in the weights, so a common gain ``A -> c * A`` multiplies
+    every eigenvalue, and hence both ``lambdas`` and ``gaps``, by ``c``. They carry the overall
+    coupling level. Their ratio ``gaps / lambdas`` is gain-invariant, as is ``lambdas`` divided by
+    the mean node strength.
+
     """
     lambdas = np.zeros(len(matrices))
     gaps = np.zeros(len(matrices))  # eigengap lambda_3 - lambda_2 (>= 0); see issue #70

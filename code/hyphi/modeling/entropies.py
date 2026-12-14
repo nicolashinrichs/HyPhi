@@ -97,6 +97,13 @@ _MIN_DISTINCT = 2
 # values); 1.0 matches the unit spacing of integer Forman-Ricci curvature.
 _DEFAULT_GAP = 1.0
 
+# Decimals to which curvature values are rounded before the dither picks its seed and gap. Values
+# that differ only in the last floating-point digits (about 1e-13 for Forman curvatures of a few
+# hundred, for example after a uniform gain on the weights) then get the same jitter, so the entropy
+# does not depend on them; values closer than 1e-9 count as ties, far below any curvature spacing
+# that carries meaning.
+_SEED_DECIMALS = 9
+
 # Tolerance for treating a Renyi/Tsallis order as the Shannon limit (order == 1).
 _ORDER_TOL = 1e-9
 
@@ -107,9 +114,13 @@ def _dither(curvatures: npt.ArrayLike) -> np.ndarray:
 
     Adds ``U(-gap/2, +gap/2)`` noise, where ``gap`` is the smallest nonzero spacing between distinct
     curvature values (``_DEFAULT_GAP`` when the distribution is constant). The jitter is seeded from
-    the data so the result is reproducible. For unit-spaced integer curvature this is the standard
-    quantization dither (recovering the discrete Shannon entropy); for continuous data the jitter is
-    negligible.
+    the data so the result is reproducible. Since 2.3.0 the values are first rounded to
+    ``_SEED_DECIMALS`` decimals, and seed, gap and jitter all apply to the rounded values (before,
+    the seed came from the exact bytes). Last-digit rounding differences, such as those a uniform
+    gain leaves in gain-invariant curvatures, then give identical dithered values, so every
+    estimator returns the same entropy; the rounding moves a value by at most ``5e-10``. For
+    unit-spaced integer curvature this is the standard quantization dither (recovering the discrete
+    Shannon entropy); for continuous data the jitter is negligible.
 
     Parameters
     ----------
@@ -123,10 +134,11 @@ def _dither(curvatures: npt.ArrayLike) -> np.ndarray:
 
     """
     arr = np.asarray(curvatures, dtype=float)
-    uniq = np.unique(arr)
+    key = np.round(arr, _SEED_DECIMALS) + 0.0  # + 0.0 maps -0.0 to 0.0, which has other bytes
+    uniq = np.unique(key)
     gap = float(np.min(np.diff(uniq))) if uniq.size >= _MIN_DISTINCT else _DEFAULT_GAP
-    rng = np.random.default_rng(zlib.crc32(np.ascontiguousarray(arr).tobytes()))
-    return arr + rng.uniform(-0.5 * gap, 0.5 * gap, size=arr.shape)
+    rng = np.random.default_rng(zlib.crc32(np.ascontiguousarray(key).tobytes()))
+    return key + rng.uniform(-0.5 * gap, 0.5 * gap, size=arr.shape)
 
 
 def _entropy_guard(curvatures: npt.ArrayLike) -> float | None:
@@ -291,7 +303,9 @@ def entropy_kozachenko(G: nx.classes.graph.Graph, curvature: str = "formanCurvat
     sentinel, curvatures = _prepare_curvatures(extract_curvatures(G, curvature=curvature))
     if sentinel is not None:
         return sentinel
-    return im.entropy(curvatures, approach="metric", k=k)
+    # infomeasure adds its own unseeded 1e-10 noise by default, which made the value differ from run
+    # to run; _dither has already broken the ties, so switch it off (since 2.3.0).
+    return im.entropy(curvatures, approach="metric", k=k, noise_level=0)
 
 
 def entropy_renyi(

@@ -70,7 +70,9 @@ The pipeline can be expensive for dense merged graphs.
 
 Main speed controls:
 - `--flow-iterations` (lower is faster)
-- `--plv-threshold` (sparsifies PLV graph)
+- `--plv-threshold` (sparsifies PLV graph). This is an absolute threshold: which edges survive
+  depends on the overall coupling level, so curvature on the sparsified graph carries that level.
+  See [Gain invariance](gain-invariance.md).
 - `--max-windows` (debug with fewer windows)
 - keep visualization disabled (default)
 - keep graph pickle saving disabled (default)

@@ -2,7 +2,7 @@
 
 ![Last update](https://img.shields.io/badge/last_update-Jun_04,_2026-green)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.18415663.svg)](https://doi.org/10.5281/zenodo.18415663)
-![Last update](https://img.shields.io/badge/version-v.2.2.0-blue)
+![Last update](https://img.shields.io/badge/version-v.2.3.0-blue)
 [![🚀 scilaunch](https://img.shields.io/badge/based%20on-🚀%20scilaunch-salmon "🚀")](https://shescher.github.io/scilaunch/)
 
 ***
@@ -111,11 +111,10 @@ More in the corresponding [`tutorials/README.md`](tutorials/README.md).
 ## Install the `hyphi` package
 
 The core install covers graph construction, Forman and Ollivier-Ricci curvature, the entropies and
-plotting, and is light enough for a laptop. Install a tagged release straight from GitHub with
-`pip` (Python 3.11 or newer):
+plotting, and is light enough for a laptop. Install it from PyPI (Python 3.11 or newer):
 
 ```shell
-pip install "hyphi @ git+https://github.com/nicolashinrichs/HyPhi@v2.2.0"
+pip install hyphi
 ```
 
 Heavier parts are optional extras; add the ones you need, or `all` for everything:
@@ -130,7 +129,7 @@ Heavier parts are optional extras; add the ones you need, or `all` for everythin
 | `viz`, `fmri` | Plotly and seaborn; nilearn and nibabel | interactive figures; fMRI input |
 
 ```shell
-pip install "hyphi[sim,stats] @ git+https://github.com/nicolashinrichs/HyPhi@v2.2.0"
+pip install "hyphi[sim,stats]"
 ```
 
 From a clone, `uv` installs the exact locked versions:
@@ -193,7 +192,7 @@ Related benchmarks and applications of components of this toolkit are discussed 
 If you use this software, please cite:
 
 Nicolás Hinrichs, Noah Guzmán, Simon M. Hofmann & Nahid Torbati (2026).
-*HyPhi(Φ): A toolkit for detecting phase transitions in inter-brain networks* (v2.2.0). Zenodo.
+*HyPhi(Φ): A toolkit for detecting phase transitions in inter-brain networks* (v2.3.0). Zenodo.
 https://doi.org/10.5281/zenodo.18415663
 
 To cite the software in general rather than a specific release, use the concept DOI, which always

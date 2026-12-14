@@ -68,7 +68,12 @@ class NativeExtBackend(CurvatureBackend):
         """Report whether the compiled ``hyphi_native`` extension is importable."""
         return _import_native() is not None
 
-    def forman_curvature(self, graph: GraphArrays, method: str = "1d") -> np.ndarray:
+    def forman_curvature(
+        self,
+        graph: GraphArrays,
+        method: str = "1d",
+        face_weight: str = "area",  # noqa: ARG002 (used by augmented only, which this backend rejects)
+    ) -> np.ndarray:
         """Per-edge 1d Forman curvature via the compiled native kernel."""
         if method != "1d":
             raise NotImplementedError(
