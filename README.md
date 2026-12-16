@@ -198,7 +198,7 @@ If you use this software, please cite:
 
 Nicolás Hinrichs, Noah Guzmán, Simon M. Hofmann & Nahid Torbati (2026).
 *HyPhi(Φ): A toolkit for detecting phase transitions in inter-brain networks* (v2.3.1). Zenodo.
-https://doi.org/10.5281/zenodo.18415663
+https://doi.org/10.5281/zenodo.25282486
 
 To cite the software in general rather than a specific release, use the concept DOI, which always
 resolves to the latest version: https://doi.org/10.5281/zenodo.18415663
