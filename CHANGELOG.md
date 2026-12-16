@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.3.1
+
+Metadata only; the code is identical to 2.3.0.
+
+- `CITATION.cff` no longer lists HyPhi's own Zenodo DOIs under `identifiers`. Zenodo could not publish 2.2.0 and 2.3.0 from the GitHub releases, and the self-referencing entries are the likely cause. The concept DOI stays in the `doi` field.
+
 ## 2.3.0
 
 ### Curvature values change
