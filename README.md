@@ -250,6 +250,7 @@ The papers behind its Ollivier-Ricci and Forman-Ricci curvature are listed under
 - Noah Guzmán, co-author
 - Simon M. Hofmann, package scaffolding and config framework
 - Nahid Torbati, flow module
+- Felipe Engelberger, native extension, null models, and the fMRI, fNIRS and MEG modules
 
 See `CITATION.cff` for the citation metadata.
 
