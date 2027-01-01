@@ -1,6 +1,9 @@
 """
 Visualize the curvature of an input graph.
 
+The graph plots here colour Ollivier-Ricci curvature on a fixed scale from -1 (red) to 1 (blue).
+:mod:`hyphi.viz` holds the newer figures, whose scale follows the data.
+
 Author: Nahid Torbati
 Years: 2024 & 2026
 """
@@ -42,7 +45,7 @@ def _get_rdbu_cmap(use_plt: bool = False):
 def _require_plotly():
     if go is None:
         raise ModuleNotFoundError(
-            "plotly is required for this visualization function. Install it with `pip install plotly`."
+            "plotly is required for this visualization function. Install it with: pip install 'hyphi[viz]'"
         )
 
 
@@ -91,7 +94,7 @@ def visualize_graph_with_curvature(
     # Colorbar
     sm = ScalarMappable(cmap=palette, norm=plt.Normalize(vmin=-1, vmax=1))
     sm.set_array([])
-    cbar = plt.colorbar(sm, orientation="horizontal", shrink=0.6, pad=0.05)
+    cbar = plt.colorbar(sm, ax=plt.gca(), orientation="horizontal", shrink=0.6, pad=0.05)
     cbar.set_label("Ricci Curvature")
 
     # Title
@@ -424,7 +427,7 @@ def visualize_graph_partitions_colors(graph: nx.Graph, partitions, name: str, sa
 
     unique_communities = sorted(set(node_to_community.values()))
     num_communities = len(unique_communities)
-    cmap = plt.cm.get_cmap("tab20", num_communities)
+    cmap = plt.get_cmap("tab20", num_communities)
     community_to_color = {community: cmap(i) for i, community in enumerate(unique_communities)}
 
     pos = nx.spring_layout(graph)
@@ -455,7 +458,7 @@ def visualize_graph_partitions_colors(graph: nx.Graph, partitions, name: str, sa
 
     sm_edges = ScalarMappable(cmap=edge_palette, norm=plt.Normalize(vmin=-1, vmax=1))
     sm_edges.set_array([])
-    cbar_edges = plt.colorbar(sm_edges, orientation="horizontal", shrink=0.3, pad=0.03)
+    cbar_edges = plt.colorbar(sm_edges, ax=plt.gca(), orientation="horizontal", shrink=0.3, pad=0.03)
     cbar_edges.set_label("Curvature Value")
 
     plt.legend(loc="upper right", title="Communities", frameon=True)
@@ -480,19 +483,18 @@ def visualize_graph_partitions_markers(
     """
     Visualize graph partitions with both color and marker encoding.
 
-    Designed to remain readable even with many clusters by cycling through a
-    stable marker set and using a discrete colormap.
+    With many clusters the markers repeat and the colours differ.
     """
     node_to_community = node_to_partition(partitions)
     unique_communities = sorted(set(node_to_community.values()))
     n_clusters = len(unique_communities)
 
-    # Stable, visibly distinct marker set for repeated cycling.
+    # The markers, used in turn.
     marker_bank = ["o", "s", "^", "v", "D", "P", "X", "<", ">", "h", "p", "8", "*"]
     marker_cycle = itertools.cycle(marker_bank)
     community_to_marker = {community: next(marker_cycle) for community in unique_communities}
 
-    # Discrete color mapping; fallback to hsv if clusters exceed tab20.
+    # tab20, or hsv for more than 20 clusters.
     if n_clusters <= _TAB20_MAX_CLUSTERS:
         cmap = plt.get_cmap("tab20", n_clusters)
         community_to_color = {community: cmap(i) for i, community in enumerate(unique_communities)}
@@ -597,7 +599,7 @@ def visualize_graph_on_dataset_with_colors(G: nx.Graph, pos, partitions) -> None
     unique_communities = sorted(set(node_to_community.values()))
     num_communities = len(unique_communities)
 
-    cmap = plt.cm.get_cmap("tab20", num_communities)
+    cmap = plt.get_cmap("tab20", num_communities)
     community_to_color = {community: cmap(i) for i, community in enumerate(unique_communities)}
 
     xs, ys, zs = zip(*pos.values(), strict=True)

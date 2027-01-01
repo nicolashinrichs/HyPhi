@@ -1,17 +1,17 @@
 # Check this for proper formatting: https://packaging.python.org/en/latest/specifications/declaring-project-metadata/#declaring-project-metadata
 [project]
 name = "hyphi"
-version = "2.3.1"
+version = "2.4.0"
 description = "A Python package for hyperscanning data analysis via geometric entropy."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { file = "LICENSE" }
 authors = [
-    { name = "Nicolas Hinrichs", email = "hinrichs@cbs.mpg.de" },
+    { name = "Nicolas Hinrichs", email = "hinrichsn@cbs.mpg.de" },
     { name = "Noah Guzman" },
 ]
 maintainers = [
-    { name = "Nicolas Hinrichs", email = "hinrichs@cbs.mpg.de" },
+    { name = "Nicolas Hinrichs", email = "hinrichsn@cbs.mpg.de" },
     { name = "Simon M. Hofmann", email = "simon.hofmann@cbs.mpg.de" },
     { name = "Nahid Torbati", email = "torbati@cbs.mpg.de" },
 ]
@@ -42,13 +42,13 @@ classifiers = [
 dependencies = [
     # The core: graph construction, Forman and Ollivier-Ricci curvature, entropies, plotting.
     # Heavy, optional parts are extras below; `pip install "hyphi[all]"` brings everything.
-    "numpy>=1.24,<3.0", # NumPy 2 tested with 2.2.0 (and HyPyP 0.6.2 in the same environment)
+    "numpy>=1.24,<2.6", # NumPy 2 tested with 2.2.0 (and HyPyP 0.6.2 in the same environment); numba, which infomeasure needs, has no release for 2.6
     "scipy>=1.10,<2.0",
     "networkx>=3.0,<4.0",
     "pandas>=2.0,<3.0",
     "matplotlib>=3.7,<4.0",
     "tqdm>=4.60,<5.0",
-    "GraphRicciCurvature==0.5.3.1", # Graph curvature (critical — pin to avoid API breaks)
+    "GraphRicciCurvature==0.5.3.1", # graph curvature; another version can change the values
     "KDEpy>=1.1,<2.0",  # Density estimation
     "infomeasure>=0.2,<1.0", # Entropy / information measures
     "scikit-learn>=1.3,<1.10", # 1.10 removed MDS(dissimilarity=...), used by hyphi.embeddings
@@ -93,7 +93,7 @@ notebook = [
 
 fmri = [
     "nilearn>=0.10,<1", # NIfTI parcellation (hyphi.fmri.io.parcellate)
-    "nibabel>=5.0,<6.0", # NIfTI input (a nilearn dependency, listed explicitly for clarity)
+    "nibabel>=5.0,<6.0", # NIfTI input
 ]
 
 viz = [
@@ -103,9 +103,7 @@ viz = [
 
 docs = [
     "mkdocs>=1.6,<2.0",
-    # The Material theme that mkdocs.yml uses, pinned to the 9.6.x line: the 9.7 line added a license
-    # nag ("unsuitable for production use") and the 2.0 line a paid license, so 9.6.x is the last
-    # clean, free, no-notice build.
+    # The theme of mkdocs.yml. 9.7 added a licence notice and 2.0 a paid licence.
     "mkdocs-material>=9.6,<9.7",
     "pymdown-extensions>=10,<11", # pymdownx.highlight / superfences used in mkdocs.yml
     "mkdocstrings[python]>=0.24,<1.0", # NumPy-style API docs from the docstrings
@@ -116,25 +114,23 @@ experiments = ["tqdm-joblib"]  # dependencies only needed to run scripts in ./ex
 
 tutorial = []  # dependencies only needed to run scripts in ./tutorials/
 
-# Accelerator backends for hyphi.backends. The PEP 508 environment markers make
-# `pip install hyphi[accel]` resolve the correct backend for the user's machine
-# automatically: MLX only on Apple Silicon, CuPy only on x86_64 Linux/Windows.
+# Accelerators for hyphi.backends. With the environment markers `pip install hyphi[accel]` installs MLX on
+# Apple Silicon and CuPy on x86_64 Linux and Windows.
 metal = [
     # Apple Metal GPU array backend (Apple Silicon only). float32 kernels.
     "mlx>=0.20,<1.0; sys_platform == 'darwin' and platform_machine == 'arm64'",
 ]
 cuda = [
     # NVIDIA CUDA 12 array backend (x86_64 Linux/Windows). float64 kernels.
-    # For a CUDA 11 toolkit install cupy-cuda11x instead (see docs/acceleration.md).
-    # 'platform_machine in "x86_64 AMD64"' is an allowlist: Linux reports x86_64,
-    # Windows reports AMD64; aarch64 (no cupy wheels) is excluded.
+    # For CUDA 11 install cupy-cuda11x instead (see docs/acceleration.md).
+    # Linux reports x86_64 and Windows AMD64; there are no wheels for aarch64.
     "cupy-cuda12x>=13.0,<14; (sys_platform == 'linux' or sys_platform == 'win32') and platform_machine in 'x86_64 AMD64'",
 ]
 hpc = [
     "h5py>=3.8,<4.0", # HDF5 curvature store for large/cluster runs (hyphi.backends.hpc)
 ]
 accel = [
-    # One install that auto-selects the right GPU backend for the machine.
+    # The backend that matches the machine.
     "hyphi[metal]",
     "hyphi[cuda]",
 ]
@@ -146,7 +142,7 @@ repository = "https://github.com/nicolashinrichs/HyPhi/"
 # Consider other URLs: pre-registration, data repository, etc.
 
 [project.scripts]
-hyphi = "hyphi.main:main"  # the end-to-end pipeline CLI: `hyphi --output results`
+hyphi = "hyphi.main:main"  # `hyphi --output results`
 
 [tool.setuptools]
 platforms = [
@@ -221,7 +217,7 @@ extend-exclude = [
 ]
 
 line-length = 119 # same as flake8 & black
-target-version = "py312" # assume Python 3.12
+target-version = "py311" # the oldest supported Python (requires-python)
 output-format = "concise" # or "grouped", "full", ...
 # preview = true # true: Ruff will use unstable rules and fixes; default: false
 
@@ -291,13 +287,12 @@ ignore = [
     "S301",   # suspicious-pickle-usage
     "TD002",  # Missing author in To-Do
     "TD003",  # Missing issue link on the line following a To-Do
-    "FIX002", # Line contains TODO: bare TODOs are allowed in dev; FIXME/XXX/HACK (FIX001/3/4) still gate
-    # Cyclomatic / size complexity: accepted on load-bearing scientific code (the ricci_flow CLI, the
-    # multi-parameter plot functions, the pickle-adjacency loader). Refactoring working numerics for a
-    # lint count is high-risk, low-value; see the Bucket-A cleanup decision.
+    "FIX002", # Line contains TODO; FIXME, XXX and HACK are still errors
+    # Size and complexity: some command lines, plot functions and loaders are long.
     "C901",    # function is too complex
     "PLR0912", # too many branches
     "PLR0913", # too many arguments
+    "PLR0917", # too many positional arguments
     "PLR0915", # too many statements
 ]
 
@@ -309,8 +304,8 @@ ignore = [
 "configs.py" = ["UP036", "UP038"]
 "*.ipynb" = ["D100"]                            # ignore docsstring in notebooks
 "code/tests/*.py" = ["S101", "PLC2701", "N802"] # ignore assert statements in tests, private name imports, & lowercase (tearDown, setUp)
-"GDD_FRc_*.py" = ["N999"]                        # GDD = Graph Diffusion Distance (a domain acronym); renaming the module would break imports
-"io.py" = ["A005"]                              # intentional domain module name (hyphi.io); renaming would break imports
+"GDD_FRc_*.py" = ["N999"]                        # GDD = Graph Diffusion Distance
+"io.py" = ["A005"]                              # hyphi.io
 
 [tool.ruff.format]
 # Check: https://docs.astral.sh/ruff/settings/#format
@@ -341,10 +336,7 @@ known-local-folder = ["code/hyphi"]
 max-complexity = 10 # default x: 10
 
 [tool.ruff.lint.pep8-naming]
-# Allow the source mathematics' notation (CLAUDE.md sec 10): single-letter graph / matrix /
-# neuroscience symbols and their documented subscripted forms, matching the equations rather than
-# renaming ~100 variables across the scientific modules. The globs cover the suffixed families
-# (W_inter, G_prev, X_curvature, ...). Names outside this set are still flagged.
+# Names that follow the notation of the equations.
 ignore-names = [
     # single-letter symbols: graph, weight, design matrix, Laplacian, adjacency, correlation/coupling,
     # time, degree/distance, entropy or graph-H, generic matrix, node count, coupling constant
@@ -353,7 +345,7 @@ ignore-names = [
     "W_*", "G_*", "L_*", "X_*", "D_*", "H_*", "C_*", "A_*", # subscripted symbol families (W_inter, A_prime, ...)
     "K[0-9]", "L[0-9]", # K1/K2 curvatures, L1/L2 Laplacians
     "intra_A", "intra_B", "mean_intra_*", "mean_W", # subject-A / subject-B block labels
-    "EDP", # Effective Diffusion Path (a domain acronym; the N802 function name)
+    "EDP", # edge-deletion perturbation
 ]
 
 [tool.ruff.lint.pydocstyle]
@@ -379,9 +371,8 @@ output-format = "concise" # or "full"
 
 # For instance, run in shell: bumpver update --patch --no-fetch --dry
 [tool.bumpver]
-current_version = "2.2.0"
+current_version = "2.4.0"
 version_pattern = "MAJOR.MINOR.PATCH"
-pre_commit_hook = "scripts/badge.sh"
 commit_message = "bump version {old_version} -> {new_version}"
 commit = true
 tag = true
@@ -389,4 +380,5 @@ push = false
 
 [tool.bumpver.file_patterns]
 "pyproject.toml" = ['current_version = "{version}"', '^version = "{version}"']
-"README.md" = ['version-v.{version}']
+"README.md" = ['(v{version}). Zenodo']
+"CITATION.cff" = ['^version: "{version}"']

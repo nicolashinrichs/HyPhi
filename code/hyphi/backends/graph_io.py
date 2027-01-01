@@ -1,12 +1,7 @@
 """
-Array boundary between NetworkX graphs and the accelerator kernels.
+Convert NetworkX graphs to the arrays that the backends work on.
 
-The curvature backends do not operate on NetworkX objects; they operate on a
-flat structure-of-arrays (SoA) representation of an undirected weighted graph,
-which is what GPUs and vectorized CPU code want. This module is the single,
-explicit conversion point.
-
-A graph with ``N`` nodes and ``E`` edges is represented by
+A graph with ``N`` nodes and ``E`` edges becomes
 
 - ``n_nodes`` : int
 - ``ei``, ``ej`` : int64 arrays of length ``E``, the endpoints of each edge
@@ -15,9 +10,7 @@ A graph with ``N`` nodes and ``E`` edges is represented by
 - ``node_order`` : the node labels in index order, so curvature values can be
   mapped back onto the original NetworkX edges in ``G.edges()`` order
 
-Node weights are assumed to be 1.0 (the ``GraphRicciCurvature`` default and the
-universal convention for HyPhi PLV/CCORR graphs). Backends that receive a graph
-with non-unit node weights must say so; see :func:`graph_to_arrays`.
+Node weights must be 1.0, the ``GraphRicciCurvature`` default.
 """
 
 from __future__ import annotations
@@ -36,7 +29,7 @@ __all__ = ["GraphArrays", "graph_to_arrays"]
 @dataclass(frozen=True)
 class GraphArrays:
     """
-    Flat structure-of-arrays view of one undirected weighted graph.
+    The arrays of one undirected weighted graph.
 
     Parameters
     ----------
@@ -66,7 +59,7 @@ class GraphArrays:
 
 def graph_to_arrays(graph: nx.Graph, weight: str = "weight") -> GraphArrays:
     """
-    Convert a NetworkX graph to its :class:`GraphArrays` SoA representation.
+    Convert a NetworkX graph to :class:`GraphArrays`.
 
     Parameters
     ----------
@@ -78,34 +71,23 @@ def graph_to_arrays(graph: nx.Graph, weight: str = "weight") -> GraphArrays:
     Returns
     -------
     GraphArrays
-        Flat arrays in ``graph.edges()`` order, ready for a kernel.
+        Arrays in ``graph.edges()`` order.
 
     Raises
     ------
     ValueError
-        If the graph is a ``MultiGraph`` (collapse parallel edges first); if any
-        node carries a non-unit ``weight`` attribute (the kernels assume unit node
-        weights, matching the HyPhi convention, and a non-unit node weight would
-        silently change the curvature relative to ``compute_frc``); or if any edge
-        weight is not strictly positive. The 1d Forman kernel takes ``1 / sqrt(w)``,
-        so a zero weight gives infinity and a negative weight (a signed CCORR
-        value) gives a NaN. Apply ``abs`` and drop zero-coupling edges first,
-        rather than letting non-finite curvature propagate silently into the
-        entropy.
+        If the graph is a ``MultiGraph`` (collapse parallel edges first), if a node has a
+        ``weight`` other than 1, or if an edge weight is not strictly positive and finite.
+        Take the absolute value of signed weights (CCORR) and drop edges of weight 0
+        first.
 
     Notes
     -----
-    Edges are emitted in exactly ``graph.edges()`` order (skipping self-loops) so
-    that a returned per-edge curvature array lines up with non-self-loop edge
-    iteration. Self-loops are dropped as a deliberate policy: a self-loop is not a
-    1-simplex in the Forman sense, and for PLV/CCORR graphs it is a diagonal
-    artifact (self-correlation 1.0). This differs from
-    ``GraphRicciCurvature.FormanRicci``, which iterates self-loop edges too, so the
-    accelerated curvature can diverge from the legacy ``compute_frc`` on graphs
-    that carry self-loops (the shipped connectome has one per node).
+    The edges keep the order of ``graph.edges()`` without the self-loops. A self-loop is
+    not a 1-simplex in the Forman sense, and in PLV/CCORR graphs it is the correlation of
+    a channel with itself. ``compute_frc`` drops self-loops too (since 2.2.0).
 
-    A directed graph is converted to undirected first (matching the reference
-    library), so antiparallel edges are merged rather than double-counted.
+    A directed graph is converted to an undirected one first, as in the reference library.
 
     """
     if graph.is_multigraph():
@@ -136,10 +118,7 @@ def graph_to_arrays(graph: nx.Graph, weight: str = "weight") -> GraphArrays:
         we_list.append(float(data.get(weight, 1.0)))
 
     we_arr = np.asarray(we_list, dtype=np.float64)
-    # Require strictly positive AND finite. A naive `w <= 0` misses NaN and +inf (nan <= 0 and
-    # inf <= 0 are both False), and `~(w > 0)` still lets +inf through (inf > 0 is True), so both
-    # would poison curvature silently. A zero-variance PLV/CCORR window yields a NaN correlation,
-    # which reaches here as a NaN edge weight.
+    # `w <= 0` is False for NaN and inf. A window without variance gives a NaN correlation.
     if we_arr.size and (~((we_arr > 0.0) & np.isfinite(we_arr))).any():
         raise ValueError(
             "graph_to_arrays: all edge weights must be strictly positive and finite (the 1d Forman "

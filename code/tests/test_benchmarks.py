@@ -3,8 +3,8 @@ Tests for hyphi.benchmarks: phase, graph-theoretic, and connectivity-matrix feat
 
 Covers:
   * PLV/wPLI/imaginary-coherence known-answer cases (identical, anti-phase, random)
-  * Graph-metric degeneracy handling (empty graph, single node)
-  * connectivity_matrix_features returns canonical feature order
+  * Graph metrics of an empty graph and of a single node
+  * the order of the features of connectivity_matrix_features
   * extract_window_features broadcasts a 5-D CCORR tensor correctly
   * classify_curvature_vs_benchmarks picks group-aware CV when groups are given
     and falls back to StratifiedKFold otherwise
@@ -164,7 +164,7 @@ class TestGraphMetrics:
 
 
 class TestConnectivityMatrixFeatures:
-    """Block decomposition and canonical feature ordering."""
+    """The blocks of the matrix and the order of the features."""
 
     def test_returns_all_canonical_names(self):
         M = _symmetric_corr_matrix(size=8, seed=0)
@@ -184,7 +184,7 @@ class TestConnectivityMatrixFeatures:
     def test_block_decomposition_reflects_structure(self):
         n = 4
         M = np.zeros((2 * n, 2 * n))
-        # Strong within-A, weak cross — expect high mean_intra_A, low mean_abs_cross.
+        # Strong within A, weak between the brains.
         M[:n, :n] = 0.9
         np.fill_diagonal(M, 0.0)
         M = (M + M.T) / 2.0
@@ -313,7 +313,7 @@ class TestCurvatureEntropyMatrix:
         }
 
     def test_metrics_are_finite_and_robust(self):
-        """Metrics are finite (computed on the finite subset) and frac_finite is a fraction."""
+        """The metrics are finite and frac_finite lies between 0 and 1."""
         graphs, probabilities = self._ws_series()
         matrix = curvature_entropy_matrix(
             graphs, x_values=probabilities, curvatures=("frc",), estimators=("kde_plugin", "kozachenko")
@@ -330,24 +330,24 @@ class TestCurvatureEntropyMatrix:
             curvature_entropy_matrix(graphs, curvatures=("not_a_curvature",), estimators=("kde_plugin",))
 
     def test_rejects_xvalues_length_mismatch(self):
-        """x_values that does not match the number of graphs raises rather than crashing cryptically."""
+        """x_values needs one value per graph."""
         graphs, _ = self._ws_series(n_points=4)
         with pytest.raises(ValueError, match="correspond one-to-one"):
             curvature_entropy_matrix(graphs, x_values=np.arange(6.0), curvatures=("frc",), estimators=("kde_plugin",))
 
     def test_rejects_curvature_blind_estimator(self):
-        """An estimator with no curvature argument (von_neumann) is rejected loudly, not mid-matrix."""
+        """An estimator that does not use the curvature (von_neumann) is refused."""
         graphs, _ = self._ws_series(n_points=4)
         with pytest.raises(ValueError, match="does not consume a curvature"):
             curvature_entropy_matrix(graphs, curvatures=("frc",), estimators=("von_neumann",))
 
     def test_rejects_empty_series(self):
-        """An empty graph series is rejected rather than returning NaN with runtime warnings."""
+        """An empty graph series is refused."""
         with pytest.raises(ValueError, match="empty"):
             curvature_entropy_matrix([], curvatures=("frc",), estimators=("kde_plugin",))
 
     def test_single_graph_spread_is_nan(self):
-        """With a single graph the spread (std, range) and transition are NaN (undefined), not 0."""
+        """With a single graph the spread and the transition are NaN."""
         graphs, probabilities = self._ws_series(n_points=1)
         matrix = curvature_entropy_matrix(
             graphs, x_values=probabilities, curvatures=("frc",), estimators=("kde_plugin",)

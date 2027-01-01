@@ -1,12 +1,10 @@
 # Dual-EEG analysis pipeline
 
-A complete walkthrough for analyzing a hyperscanning dataset with HyPhi: from raw EEG
-files to a publication-ready figure.  Cross-platform; works on macOS, Linux, and
-Windows once `uv sync` has succeeded.
+From the raw EEG files of a hyperscanning dataset to curvature entropies, a permutation test and figures.
 
 This tutorial assumes you have already:
 
-- Installed the package (`uv sync --extra develop --extra notebook`)
+- Installed the package with the `eeg` extra (`pip install "hyphi[eeg]"`, or `uv sync --extra eeg` from a clone)
 - Verified the installation with the [quickstart](01_quickstart.py)
 
 For installation help see the project [README](../README.md).
@@ -32,7 +30,17 @@ If you instead have a precomputed connectivity matrix per window, the shape is:
 (n_windows, n_oscillators, n_oscillators)
 ```
 
-with values in `[0, 1]` (PLV) or `[-1, 1]` (correlation-based).
+with values in `[0, 1]` (PLV) or `[-1, 1]` (correlation-based). `hyphi.analyses.build_sliding_window_graphs`
+turns such an array into graphs and takes the absolute value of a signed measure.
+`hyphi.modeling.windowing.build_graphs_from_matrices` keeps the sign, and the curvature functions
+need positive weights, so take the absolute value first if you use it.
+
+From a band-limited array or an MNE object, `hyphi.preprocessing.epochs_to_plv_graphs(data, win_size,
+win_stride)` goes to the PLV graphs in one call.
+
+The graph of a dyad has `2 N` nodes and holds within-brain and inter-brain edges. To keep the
+inter-brain edges only, threshold the connectivity matrix with
+`hyphi.simulation.interbrain_noise.bipartite_threshold(matrix, n_regions=N, density=0.2)`.
 
 ## 2. Recommended on-disk layout
 
@@ -52,7 +60,7 @@ data/your-study/
 ## 3. Convert raw EEG to phase time series
 
 If your data are in **BrainVision** (`.vhdr`), **EDF**, **FIF**, or **EEGLAB** (`.set`)
-format, the recipe below uses MNE-Python (installed by HyPhi).  Save it as
+format, the recipe below uses MNE-Python (the `eeg` extra).  Save it as
 `prepare_phases.py` in the project root.
 
 ```python
@@ -85,7 +93,7 @@ data_b = raw_b.get_data()[:, :n_samples]
 phases_a = np.angle(hilbert(data_a, axis=1))
 phases_b = np.angle(hilbert(data_b, axis=1))
 
-# Stack into (n_oscillators, T) — subject A on top of subject B
+# Stack into (n_oscillators, T), subject A on top of subject B
 phases = np.vstack([phases_a, phases_b])
 
 OUT_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -192,16 +200,18 @@ construction. See the [gain-invariance page](../docs/gain-invariance.md).
 
 ## 5. Curvature, entropy, and null-model variants
 
-The pipeline above defaults to Forman-Ricci curvature, KDE-plugin entropy, and the
-phase-randomisation surrogate.  Swap any of these out:
+The pipeline above uses Forman-Ricci curvature, the KDE plug-in entropy, and the
+phase-randomisation surrogate.  Each can be exchanged.  An estimator reads the edge attribute
+`formanCurvature` unless told otherwise, so for Ollivier-Ricci graphs pass
+`functools.partial(entropy_kde_plugin, curvature="ricciCurvature")`.
 
 ### 5.1 Curvature
 
 | Function                                          | Notes                                            |
 |---------------------------------------------------|--------------------------------------------------|
-| `hyphi.modeling.graph_curvatures.compute_frc_vec` | Forman-Ricci.  Default; fastest.                 |
+| `hyphi.modeling.graph_curvatures.compute_frc_vec` | Forman-Ricci (1d).  Default.                     |
 | `hyphi.modeling.graph_curvatures.compute_afrc_vec`| Augmented Forman-Ricci (triangles; area faces).  |
-| `hyphi.modeling.graph_curvatures.compute_orc_vec` | Ollivier-Ricci (`1 / w` lengths). Slowest (~10× FRC). |
+| `hyphi.modeling.graph_curvatures.compute_orc_vec` | Ollivier-Ricci (`1 / w` lengths). Slowest.       |
 
 ### 5.2 Entropy estimators
 
@@ -209,8 +219,8 @@ All live in `hyphi.modeling.entropies`:
 
 | Function                    | Notes                                              |
 |-----------------------------|----------------------------------------------------|
-| `entropy_kde_plugin`        | Kernel-density plug-in.  Default; robust.          |
-| `entropy_kozachenko`        | Kozachenko-Leonenko k-NN estimator.                |
+| `entropy_kde_plugin`        | Kernel-density plug-in.  Slow on large graphs.     |
+| `entropy_kozachenko`        | Kozachenko-Leonenko k-NN estimator.  Default of `vec_entropy`; fast. |
 | `entropy_vasicek`           | Vasicek spacings estimator.                        |
 | `entropy_van_es`            | Van Es spacings estimator.                         |
 | `entropy_renyi`             | Rényi entropy of order α.                          |
@@ -227,7 +237,7 @@ In `hyphi.null_models`:
 | `dyad_subject_swap`                   | Within-dyad pairing                       |
 | `dyad_label_shuffle`                  | Dyad-level condition labels               |
 | `condition_label_shuffle_within_dyad` | Trial-level condition labels per dyad     |
-| `generate_surrogate_stack`            | Convenience wrapper for N surrogates      |
+| `generate_surrogate_stack`            | N surrogates of one of these kinds        |
 
 ## 6. Visualise
 
@@ -281,6 +291,5 @@ features computed on the same windowed graphs.
 
 ## 8. Reproducibility
 
-For full reproducibility, version-control your `prepare_phases.py` and `run_pipeline.py`
-alongside the data (or seed every `np.random.default_rng` you use).  The pipeline above
-sets `seed=0` everywhere; change it only deliberately.
+Keep `prepare_phases.py` and `run_pipeline.py` under version control. The pipeline above draws its surrogates
+from one seeded generator (`RNG`) and passes `seed=0` to the permutation test.

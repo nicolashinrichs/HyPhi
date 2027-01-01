@@ -1,8 +1,6 @@
-"""User-facing quickstart marimo notebook for the hyphi toolbox.
+"""Quickstart notebook: the HyPhi workflow on a small shipped Kuramoto connectome.
 
-Walks through the canonical HyPhi workflow on a small shipped Kuramoto connectome:
-config, adjacency loading, Forman-Ricci curvature, entropy, and a basic
-network plot.
+Config, adjacency loading, Forman-Ricci curvature, entropy, and a network plot.
 """
 
 import marimo
@@ -16,7 +14,7 @@ def _(mo):
     mo.md(r"""
     # HyPhi quickstart
 
-    Minimal end-to-end run of the package on the shipped 8-subject Kuramoto connectome.
+    Minimal end-to-end run of the package on the eight shipped Kuramoto connectome simulations.
     """)
     return
 

@@ -23,7 +23,8 @@ from scipy.stats import spearmanr
 from sklearn.metrics.pairwise import cosine_similarity, euclidean_distances
 from sklearn.neighbors import NearestNeighbors
 
-from hyphi.modeling.graph_curvatures import compute_frc
+from hyphi._optional import needs_extra
+from hyphi.modeling.graph_curvatures import _ORC_LOCK, compute_frc
 
 # %% Module-level constants
 
@@ -46,7 +47,7 @@ def requires_go(func):
         """Wrap function."""
         if go is None:
             raise ModuleNotFoundError(
-                f"plotly is required for {func.__name__}(). Install it or avoid calling {func.__name__}()."
+                f"plotly is required for {func.__name__}(). Install it with: pip install 'hyphi[viz]'"
             )
         return func(*args, **kwargs)
 
@@ -87,16 +88,10 @@ def compute_ricci_curvature(adj_mat: np.ndarray, threshold: float = 0.5, alpha: 
     """
     Compute Ollivier-Ricci curvature (ORC) from a thresholded adjacency matrix.
 
-    This sets every edge weight to 1, so ORC here runs on the unweighted graph. That is an
-    incidental implementation choice (Ollivier curvature is defined for weighted graphs too),
-    NOT the reason ORC and Forman-Ricci magnitudes differ. The two are not numerically
-    comparable in absolute terms because they are different kinds of quantity: ORC is a
-    normalized optimal-transport ratio ``1 - W1(m_u, m_v) / d(u, v)`` bounded above by 1; its
-    lower bound is ``-2(1 - alpha)`` for random-walk laziness ``alpha``, so at this function's
-    default ``alpha=0.5`` it lies in [-1, 1] (intensive). By contrast ``compute_forman_curvature``
-    returns an unbounded algebraic sum (degree- and weight-driven, extensive). To compare the two, do not
-    compare raw magnitudes: min-max normalize each to compare relative-intensity profiles, or
-    rank the edges and use a Spearman rank-order correlation.
+    Every edge weight is set to 1, so this is the curvature of the unweighted graph,
+    ``1 - W1(m_u, m_v) / d(u, v)``. It lies between ``-2(1 - alpha)`` and 1, that is in [-1, 1] for the
+    default ``alpha=0.5``. Forman-Ricci curvature (``compute_forman_curvature``) has no such bounds. To
+    compare the two, rank the edges or normalize each to a common range.
     """
     adjacency_matrix = np.copy(adj_mat)
     adjacency_matrix[adj_mat > threshold] = 0
@@ -104,8 +99,9 @@ def compute_ricci_curvature(adj_mat: np.ndarray, threshold: float = 0.5, alpha: 
     g_generated = nx.from_numpy_array(adjacency_matrix)
     for i, j in g_generated.edges():
         g_generated[i][j]["weight"] = 1  # this line assigns weight =1 to all edges
-    orc = OllivierRicci(g_generated, weight="weight", alpha=alpha, verbose="INFO", chunksize=1)
-    orc.compute_ricci_curvature()
+    with _ORC_LOCK:
+        orc = OllivierRicci(g_generated, weight="weight", alpha=alpha, verbose="INFO", chunksize=1)
+        orc.compute_ricci_curvature()
     g_generated = orc.G.copy()
     ricci_curvtures = np.array(list(nx.get_edge_attributes(g_generated, "ricciCurvature").values()))
     return ricci_curvtures, g_generated
@@ -115,11 +111,8 @@ def compute_forman_curvature(adj_mat: np.ndarray, threshold: float = 0.5, face_w
     """
     Compute augmented Forman-Ricci curvature (FRC) from a thresholded adjacency matrix.
 
-    This keeps the raw (post-threshold) adjacency values as edge weights, so FRC here runs on
-    the weighted graph. Like the weight choice in ``compute_ricci_curvature`` this is incidental
-    (Forman curvature is defined for unweighted graphs too). FRC is an unbounded algebraic sum,
-    so its magnitudes are not directly comparable to the normalized Ollivier-Ricci ratio; see
-    the note in ``compute_ricci_curvature`` for how to compare them (min-max normalize or rank).
+    The adjacency values are the edge weights. For a comparison with Ollivier-Ricci curvature see
+    ``compute_ricci_curvature``.
 
     The curvature is the augmented notion (the ``GraphRicciCurvature`` default). ``face_weight``
     sets its triangle weight as in :func:`hyphi.modeling.graph_curvatures.compute_frc`: ``"area"``
@@ -135,8 +128,9 @@ def compute_forman_curvature(adj_mat: np.ndarray, threshold: float = 0.5, face_w
 
 def compute_curvature_graph(graph: nx.Graph, alpha: float = 0.5):
     """Compute curvature directly on the computed Graph."""
-    orc = OllivierRicci(graph, weight="weight", alpha=alpha, method="OTDSinkhornMix", chunksize=1)
-    orc.compute_ricci_curvature()
+    with _ORC_LOCK:
+        orc = OllivierRicci(graph, weight="weight", alpha=alpha, method="OTDSinkhornMix", chunksize=1)
+        orc.compute_ricci_curvature()
     _graph = orc.G.copy()
     ricci_curvtures = np.array(list(nx.get_edge_attributes(_graph, "ricciCurvature").values()))
     return ricci_curvtures, _graph
@@ -452,10 +446,9 @@ def nearest_neighbor_graph(data: np.ndarray, k: int = 5, weight: bool = False):
     :param k: number of neighbors [default: k=5].
     :return: generated graph for nearest neighbors, distance matrix
     """
-    # Lazy import: pynndescent pulls in numba/llvmlite (~3 s to import); only load
-    # it here, where the approximate-kNN path actually runs, so importing this
-    # module (and hence `import hyphi`) stays fast.
-    from pynndescent import NNDescent  # noqa: PLC0415
+    # pynndescent takes about 3 s to import.
+    with needs_extra("knn"):
+        from pynndescent import NNDescent  # noqa: PLC0415
 
     index = NNDescent(data)  # metric="euclidean" [default], n_neighbors=30 [default]
     n_neighbor, dist_neighbor = index.query(query_data=data, k=k)
@@ -500,8 +493,7 @@ def sim_graph(data: np.ndarray, k: int = 5, weight: bool = True):
         for neighbor, distance in zip(neighbors, nn_distances[i], strict=True):
             if i == neighbor:
                 continue  # skip self-loops (a node listing itself among its neighbours)
-            # Add each edge once: weighted by the distance, or unweighted (weight 1) when
-            # weight is False. The distance is always recorded in distance_matrix.
+            # The weight is the distance, or 1 when weight is False.
             graph.add_edge(i, neighbor, weight=distance if weight else 1)
             distance_matrix[i, neighbor] = distance
     distance_matrix = np.round(distance_matrix, decimals=3)
@@ -578,12 +570,8 @@ def compute_laplacian_matrix(graph, g_weight="ricciCurvature"):
     graph : nx.Graph
         Input graph.
     g_weight : str
-        Edge attribute used as the weight. The special value ``"non"`` computes the
-        unweighted Laplacian. Note that ``"ricciCurvature"`` and ``"formanCurvature"`` are
-        curvature OUTPUTS, not connectivity weights, so weighting by one of them is only
-        meaningful on a curvature-annotated graph. If any edge lacks the requested attribute,
-        NetworkX silently treats that edge's weight as 1; this function warns when none OR only
-        some edges carry it, so the silent fallback to (partly) unit weights is visible.
+        Edge attribute used as the weight, or ``"non"`` for the unweighted Laplacian. An edge without the
+        attribute counts as weight 1, and the function warns when that happens.
 
     Returns
     -------
@@ -712,10 +700,11 @@ def ricci_flow(
     alpha: float = 0.5,
 ) -> nx.Graph:
     """Compute Ricci flow for a given graph."""
-    orf = OllivierRicci(
-        G=graph, weight="weight", alpha=alpha, method="OTD", chunksize=1, base=1, exp_power=0, verbose="INFO"
-    )
-    orf.compute_ricci_flow(iterations=iteration)
+    with _ORC_LOCK:
+        orf = OllivierRicci(
+            G=graph, weight="weight", alpha=alpha, method="OTD", chunksize=1, base=1, exp_power=0, verbose="INFO"
+        )
+        orf.compute_ricci_flow(iterations=iteration)
     graph: nx.Graph = orf.G.copy()
     return graph
 

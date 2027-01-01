@@ -1,8 +1,5 @@
 """
-Tests for the end-to-end pipeline entry point.
-
-Checks the demo connectivity, the run_pipeline function, and that the command-line entry point
-writes the entropy series, quantiles, and a figure.
+Tests for the pipeline and its command line.
 """
 
 # %% Import
@@ -14,7 +11,9 @@ matplotlib.use("Agg")  # headless backend for the figure the CLI saves
 
 import numpy as np
 import pytest
-from hyphi.main import demo_connectivity, main, run_pipeline
+from hyphi.analyses import build_sliding_window_graphs, compute_entropy, compute_windowed_curvatures
+from hyphi.main import _QUANTILES, demo_connectivity, main, run_pipeline
+from hyphi.modeling.entropies import vec_quantiles
 
 # %% Functions >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o
 
@@ -44,6 +43,21 @@ class TestRunPipeline:
         results = run_pipeline(connectivity)
         assert len(results["graphs"]) == 1
 
+    @pytest.mark.parametrize("curvature_method", ["1d", "augmented"])
+    def test_window_by_window_equals_all_windows_at_once(self, curvature_method):
+        """One window at a time gives exactly the values of all graphs built first."""
+        for seed in range(5):
+            rng = np.random.default_rng(seed)
+            connectivity = rng.uniform(-1, 1, (4, 10, 10))  # signed entries and a non-zero diagonal
+            connectivity = (connectivity + connectivity.transpose(0, 2, 1)) / 2
+            results = run_pipeline(connectivity, curvature_method=curvature_method)
+            reference = compute_windowed_curvatures(build_sliding_window_graphs(connectivity), method=curvature_method)
+            for got, expected in zip(results["graphs"], reference, strict=True):
+                assert list(got.nodes(data=True)) == list(expected.nodes(data=True))
+                assert list(got.edges(data=True)) == list(expected.edges(data=True))
+            np.testing.assert_array_equal(results["entropy"], compute_entropy(reference))
+            np.testing.assert_array_equal(results["quantiles"], vec_quantiles(reference, qs=list(_QUANTILES)))
+
 
 class TestMainCLI:
     """The command-line entry point runs and writes its outputs."""
@@ -67,23 +81,25 @@ class TestMainCLI:
         environment = json.loads((out / "environment.json").read_text())
         assert set(environment) >= {"hyphi_version", "python_version", "platform", "args"}
         assert environment["args"]["windows"] == n_windows
+        assert environment["packages"]["numpy"] == np.__version__
+        assert set(environment["packages"]) >= {"scipy", "networkx", "GraphRicciCurvature", "POT"}
 
 
 class TestValidation:
-    """run_pipeline and demo_connectivity reject malformed input loudly, not with a deep library traceback."""
+    """run_pipeline and demo_connectivity refuse wrong input."""
 
     def test_rejects_unknown_curvature_method(self):
-        """A typo'd curvature method is rejected up front, not as an opaque downstream KeyError."""
+        """An unknown curvature method raises a ValueError."""
         with pytest.raises(ValueError, match="Unknown curvature method"):
             run_pipeline(demo_connectivity(n_nodes=10, n_windows=3), curvature_method="bogus")
 
     def test_rejects_unknown_entropy_method(self):
-        """A typo'd entropy estimator fails fast (before the curvature pass) with a clear error."""
+        """An unknown entropy estimator raises a ValueError."""
         with pytest.raises(ValueError, match="Unknown"):
             run_pipeline(demo_connectivity(n_nodes=10, n_windows=3), entropy_method="not_an_estimator")
 
     def test_rejects_bad_connectivity_shape(self):
-        """A non-(square 2D / 3D) connectivity array is rejected, not crashed deep in the graph builder."""
+        """The connectivity must be square, with two or three dimensions."""
         with pytest.raises(ValueError, match="windows, nodes, nodes"):
             run_pipeline(np.zeros(5))  # 1D
         with pytest.raises(ValueError, match="square"):

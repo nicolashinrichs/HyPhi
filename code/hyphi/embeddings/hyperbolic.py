@@ -1,12 +1,8 @@
 """
-Poincare-ball hyperbolic geometry utilities.
+Geometry of the Poincare ball.
 
-The building blocks for hyperbolic embeddings: the exponential map at the origin (which carries
-Euclidean coordinates into the open Poincare ball of curvature -1) and the Poincare distance.
-Hyperbolic space, whose volume grows exponentially with radius, can hold the nested hierarchies
-that scalp and inter-brain EEG embeddings occupy, which Euclidean space (linear circumference
-growth) cannot. This is the geometry motivating the HEEGNet result (Li et al. 2026,
-arXiv:2601.03322).
+The exponential map at the origin, which takes Euclidean coordinates into the open unit ball of curvature
+-1, and the Poincare distance. Li et al. (2026, arXiv:2601.03322) use this geometry for EEG.
 """
 
 # %% Import
@@ -32,8 +28,7 @@ def poincare_exp0(x: np.ndarray) -> np.ndarray:
     Map Euclidean coordinates into the Poincare ball via the exponential map at the origin.
 
     For curvature -1, ``exp_0(x) = tanh(|x|) * x / |x|``, which sends any Euclidean vector into
-    the open unit ball. The result is clipped to a maximum radius just below 1 so downstream
-    distances remain finite.
+    the open unit ball. The radius is limited to just below 1, so that distances stay finite.
 
     Parameters
     ----------
@@ -75,9 +70,7 @@ def poincare_distance(x: np.ndarray, y: np.ndarray) -> np.ndarray:
     y = np.asarray(y, dtype=float)
     x_sq = np.sum(x**2, axis=-1)
     y_sq = np.sum(y**2, axis=-1)
-    # The closed form is valid only strictly inside the unit ball. Outside it, (1 - |x|^2) flips sign
-    # and the formula silently returns a finite but wrong distance, so reject out-of-ball points loudly
-    # rather than let np.maximum mask the sign flip.
+    # The formula holds inside the unit ball only.
     if np.any(x_sq >= 1.0) or np.any(y_sq >= 1.0):
         msg = (
             "poincare_distance requires points strictly inside the unit ball (|x| < 1); "
@@ -85,7 +78,7 @@ def poincare_distance(x: np.ndarray, y: np.ndarray) -> np.ndarray:
         )
         raise ValueError(msg)
     sq = np.sum((x - y) ** 2, axis=-1)
-    # Both factors are now positive; _EPS only floors the legitimate near-boundary case (|x| -> 1).
+    # _EPS matters for points near the boundary only.
     denom = (1.0 - x_sq) * (1.0 - y_sq)
     return np.arccosh(1.0 + 2.0 * sq / np.maximum(denom, _EPS))
 

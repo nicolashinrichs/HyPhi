@@ -30,10 +30,12 @@ def test_forman_ignores_self_loops():
 
 
 def test_ollivier_ignores_self_loops():
+    """The package drops the self-loops itself: the loop of weight 0 has no length 1 / w and would raise."""
     g, h = _pair()
+    nx.set_edge_attributes(h, {(0, 0): 0.0}, "weight")
     a = extract_curvatures(compute_orc(g, method="OTD"), "ricciCurvature")
     b = extract_curvatures(compute_orc(h, method="OTD"), "ricciCurvature")
-    np.testing.assert_allclose(np.sort(a), np.sort(b), atol=1e-9)
+    np.testing.assert_allclose(np.sort(a), np.sort(b), rtol=0, atol=1e-9)
 
 
 def test_input_graph_is_not_modified():

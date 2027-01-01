@@ -1,12 +1,8 @@
 """
-Machine capability detection and per-platform backend selection.
+Find the accelerators of this machine and choose a backend for it.
 
-This is the piece that makes acceleration "just work" on any machine: it probes
-which array accelerators are usable here (CUDA via CuPy, Metal via MLX), reports
-the CPU budget, recommends the best available backend, and prints the exact
-``pip`` command to enable acceleration for this specific machine. The probes
-never raise; an absent device or missing optional dependency is reported, not
-thrown.
+Looks for CUDA (through CuPy) and Metal (through MLX) and names the ``pip`` command that
+installs the matching package. A missing device or package raises nothing.
 """
 
 from __future__ import annotations
@@ -84,8 +80,7 @@ def recommend_backend(caps: Capabilities | None = None) -> str:
     Return the name of the fastest backend available on this machine.
 
     Preference order is ``cuda`` (NVIDIA, float64) > ``mlx`` (Apple Metal,
-    float32) > ``numpy`` (CPU, float64). The CPU backend is always a valid
-    answer, so this never fails.
+    float32) > ``numpy`` (CPU, float64).
     """
     caps = caps or detect()
     if caps.cuda:
@@ -97,10 +92,9 @@ def recommend_backend(caps: Capabilities | None = None) -> str:
 
 def install_hint(caps: Capabilities | None = None) -> str:
     """
-    Return a one-line, machine-specific instruction to enable acceleration.
+    Return one line that says how to enable acceleration on this machine.
 
-    Tells the user exactly which optional dependency to install for their
-    hardware, or that an accelerator is already active.
+    It names the package to install, or says that an accelerator is active.
     """
     caps = caps or detect()
     if caps.cuda:

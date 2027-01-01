@@ -1,14 +1,11 @@
 """
-End-to-end HyPhi pipeline.
+The HyPhi pipeline as one command.
 
-One runnable command for the canonical workflow: a connectivity series (windows of an N x N
-connectivity matrix) becomes a series of graphs, each annotated with Forman-Ricci curvature,
-whose curvature distribution is summarised by an entropy and quantiles, giving the
-curvature-entropy time series HyPhi reads phase transitions from.
+A series of connectivity matrices becomes a series of graphs with Forman-Ricci curvature, and the
+curvature distribution of each graph is summarised by its entropy and quantiles.
 
-Run it with ``python -m hyphi.main`` (or ``make pipeline``). With no input it runs on a demo
-connectivity series built from a Watts-Strogatz sweep, so it is self-contained; point ``--input``
-at a saved ``(windows, nodes, nodes)`` ``.npy`` array to run on your own connectivity.
+Run it with ``python -m hyphi.main`` (or ``make pipeline``). Without input it uses a demo series from a
+Watts-Strogatz sweep; ``--input`` takes a ``.npy`` array of shape ``(windows, nodes, nodes)``.
 """
 
 # %% Import
@@ -18,7 +15,7 @@ import argparse
 import json
 import platform
 import sys
-from importlib.metadata import version
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +27,8 @@ from hyphi.modeling.entropies import DEFAULT_ENTROPY_METHOD, get_estimator, vec_
 from hyphi.simulation.graph_simulations import gen_weighted_sw
 
 _QUANTILES = (0.05, 0.25, 0.5, 0.75, 0.95)
+# Libraries whose version can change a curvature or entropy value.
+_RECORDED_PACKAGES = ("numpy", "scipy", "networkx", "GraphRicciCurvature", "POT", "networkit", "infomeasure", "KDEpy")
 _VALID_CURVATURE_METHODS = ("1d", "augmented")  # Forman-Ricci variants compute_frc accepts
 _WS_DEGREE = 4  # Watts-Strogatz ring degree for the demo connectivity
 _MATRIX_NDIM = 2  # a single (nodes, nodes) connectivity matrix
@@ -43,9 +42,8 @@ def demo_connectivity(n_nodes: int = 20, n_windows: int = 8, seed: int = 0) -> n
     """
     Build a small demo connectivity series from a Watts-Strogatz sweep.
 
-    Each window is the weighted adjacency of a Watts-Strogatz graph at an increasing rewiring
-    probability, so the series passes through the small-world structural transition, a ground
-    truth the curvature-entropy trace should respond to.
+    Each window is the weighted adjacency of a Watts-Strogatz graph. The rewiring probability rises
+    from window to window, so the series passes through the small-world transition.
 
     Parameters
     ----------
@@ -118,18 +116,28 @@ def run_pipeline(
         msg = f"connectivity matrices must be square, got last two dims {arr.shape[-2:]}."
         raise ValueError(msg)
     if curvature_method not in _VALID_CURVATURE_METHODS:
-        # FormanRicci silently writes no curvature attribute for an unknown method, which fails far
-        # downstream as an opaque KeyError; reject it here, mirroring the entropy estimator check.
         valid = ", ".join(_VALID_CURVATURE_METHODS)
         msg = f"Unknown curvature method {curvature_method!r}; choose from: {valid}."
         raise ValueError(msg)
-    get_estimator(entropy_method)  # fail fast with a clear error before the expensive curvature pass
+    get_estimator(entropy_method)  # raises for an unknown name
 
-    graphs = build_sliding_window_graphs(arr)
-    curved = compute_windowed_curvatures(graphs, method=curvature_method)
+    # One window at a time, so that only one input graph is held beside the annotated copies.
+    windows = arr[np.newaxis] if arr.ndim == _MATRIX_NDIM else arr
+    curved = [compute_windowed_curvatures(build_sliding_window_graphs(w), method=curvature_method)[0] for w in windows]
     entropy = compute_entropy(curved, method=entropy_method)
     quantiles = vec_quantiles(curved, qs=list(_QUANTILES))
     return {"graphs": curved, "entropy": entropy, "quantiles": quantiles}
+
+
+def _package_versions() -> dict[str, str]:
+    """Installed versions of the libraries the values depend on."""
+    versions = {}
+    for name in _RECORDED_PACKAGES:
+        try:
+            versions[name] = version(name)
+        except PackageNotFoundError:
+            versions[name] = "not installed"
+    return versions
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -147,21 +155,18 @@ def main(argv: list[str] | None = None) -> None:
 
     out_dir = Path(args.output)
     out_dir.mkdir(parents=True, exist_ok=True)
-    # Record the environment alongside the outputs so a run is reproducible: the full dependency
-    # closure is pinned in uv.lock, and this captures the interpreter, platform, hyphi version, and
-    # the run's arguments (including the seed for the demo series).
+    # The environment of the run, beside its results.
     environment = {
         "hyphi_version": version("hyphi"),
         "python_version": sys.version,
         "platform": platform.platform(),
+        "packages": _package_versions(),
         "args": vars(args),
     }
     (out_dir / "environment.json").write_text(json.dumps(environment, indent=2))
     np.savetxt(out_dir / "entropy.csv", results["entropy"], delimiter=",")
     np.savetxt(out_dir / "quantiles.csv", results["quantiles"], delimiter=",")
 
-    # The figure uses the viz package; import it here so importing hyphi.main (and run_pipeline)
-    # does not pull Matplotlib until a figure is actually produced.
     from hyphi.viz import plot_curvature_entropy  # noqa: PLC0415
 
     figure = plot_curvature_entropy(results["entropy"])

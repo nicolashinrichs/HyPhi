@@ -11,11 +11,7 @@ num_freqs = 8
 num_trials = 30
 num_windows = 4
 num_channels = 128
-# Paths below are relative to the current working directory (the scripts wrap them in
-# Path(...).absolute()); run the scripts FROM the project root, or point these at your own copy of
-# the data. They are read as raw strings, NOT resolved through config.paths (which config.init()
-# absolutises). The originals were machine-specific absolute paths and are not portable. Note: the
-# CCORR .mat / EEG .fif inputs are not distributed in the repo, so these dirs may not exist locally.
+# Paths relative to the project root. The CCORR (.mat) and EEG (.fif) files are not in the repository.
 data_loc = "./data/ccorr/adj"
 behav_loc = "./data/ccorr/shottimes"
 result_loc = "./results/ccorr/curvatures"

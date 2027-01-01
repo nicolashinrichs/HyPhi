@@ -72,7 +72,13 @@ def population_correlation(
 
 
 def proportional_threshold(c: np.ndarray, density: float = 0.2) -> np.ndarray:
-    """Keep the strongest positive correlations of all pairs up to ``density`` (joint graph)."""
+    """
+    Keep the strongest positive correlations of all pairs up to ``density`` (joint graph).
+
+    ``round(density * n_pairs)`` pairs are kept (a half rounds to the even number), at least one and at
+    most the number of positive pairs. Which of several tied pairs is kept depends on the order of the
+    nodes.
+    """
     c = np.asarray(c, dtype=float)
     iu, ju = np.triu_indices(c.shape[0], 1)
     vals = np.where(c[iu, ju] > 0, c[iu, ju], 0.0)
@@ -84,7 +90,12 @@ def proportional_threshold(c: np.ndarray, density: float = 0.2) -> np.ndarray:
 
 
 def bipartite_threshold(c: np.ndarray, n_regions: int, density: float = 0.2) -> np.ndarray:
-    """Keep the strongest positive inter-brain correlations only, up to ``density`` (bipartite graph)."""
+    """
+    Keep the strongest positive inter-brain correlations only, up to ``density`` (bipartite graph).
+
+    The count and the handling of ties follow :func:`proportional_threshold`, over the inter-brain
+    pairs.
+    """
     c = np.asarray(c, dtype=float)
     v = np.where(c[:n_regions, n_regions:] > 0, c[:n_regions, n_regions:], 0.0).ravel()
     k = max(1, min(round(density * v.size), int((v > 0).sum())))

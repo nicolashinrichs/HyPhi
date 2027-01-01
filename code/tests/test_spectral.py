@@ -1,11 +1,6 @@
 """
-Tests for the spectral diffusion / Laplacian helpers.
-
-Covers the heat-diffusion distance and edge-deletion perturbation in
-:mod:`hyphi.spectral.diffusion_distance` (the regression for issue #106, where
-``diffusion_distance`` crashed by calling ``expm`` on a 1-D eigenvalue array) and
-the Laplacian eigendecomposition helpers in :mod:`hyphi.spectral.laplace`, both of
-which were previously at low/zero coverage.
+Tests for the heat-diffusion distance, the edge-deletion perturbation
+(:mod:`hyphi.spectral.diffusion_distance`) and the Laplacian eigenvalues (:mod:`hyphi.spectral.laplace`).
 """
 
 import numpy as np
@@ -23,22 +18,17 @@ _A_WEIGHTED = np.array([[0, 2, 0], [2, 0, 3], [0, 3, 0]], dtype=float)  # weight
 
 
 def test_diffusion_distance_runs_and_is_zero_for_identical_graphs():
-    """Regression for #106: diffusion_distance no longer crashes, and d(G, G) == 0.
-
-    The bug was ``scipy.linalg.expm`` applied to a 1-D eigenvalue array. The fix builds the
-    heat operator from the eigenvalues, so the call must succeed and a graph's distance from
-    itself is exactly zero (identical heat operators at every sampled time).
-    """
+    """The distance of a graph from itself is 0 (issue #106)."""
     distance = diffusion_distance(_A_TRIANGLE, _A_TRIANGLE, time_limit=10.0, fs=2.0)
     assert distance == pytest.approx(0.0, abs=1e-9)
 
 
 def test_diffusion_distance_distinct_graphs_is_positive_and_finite():
-    """Distinct graphs have a positive, finite diffusion distance (a pinned known value)."""
+    """The distance of two graphs has its stored value."""
     distance = diffusion_distance(_A_PATH, _A_TRIANGLE, time_limit=10.0, fs=2.0)
     assert np.isfinite(distance)
     assert distance > 0.0
-    # Known value from the fixed heat-kernel sweep over t in [0, 10) at fs=2 (stable across backends).
+    # t in [0, 10) at fs=2
     assert distance == pytest.approx(0.3834, abs=2e-3)
 
 
@@ -50,7 +40,7 @@ def test_diffusion_distance_is_symmetric():
 
 
 def test_edge_deletion_removes_symmetric_edge_and_returns_a_copy():
-    """edge_deletion zeroes both ``(i, j)`` and ``(j, i)`` and does not mutate the input."""
+    """edge_deletion removes the edge in both directions from a copy."""
     pruned = edge_deletion(_A_TRIANGLE, 0, 1)
 
     assert pruned[0, 1] == 0.0
@@ -75,7 +65,7 @@ def test_edp_present_edge_normalizes_by_edge_weight():
 
 
 def test_edp_absent_edge_returns_zero_and_unmodified_copy():
-    """For an absent edge, EDP returns chi == 0 and an unmodified copy (no UnboundLocalError)."""
+    """Without the edge, EDP returns chi == 0 and a copy."""
     chi, pruned = EDP(_A_PATH, 0, 2, fs=2.0)  # no 0-2 edge in the path
 
     assert chi == 0
@@ -114,7 +104,7 @@ def test_eigen_in_time_tracks_fiedler_value_and_eigengap():
 
 
 def test_eigen_in_time_degenerate_small_graphs_give_nan_not_crash():
-    """A 2-node matrix has a Fiedler value but no eigengap; a 1-node matrix has neither (no IndexError)."""
+    """Two nodes have a Fiedler value and no eigengap, one node has neither."""
     two_node = np.array([[0.0, 1.0], [1.0, 0.0]])
     one_node = np.array([[0.0]])
     lambdas, gaps = eigen_in_time(np.array([two_node, one_node], dtype=object))

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-Per-window Kuramoto PLV -> Forman curvature -> Forman Ricci-flow analysis.
+Forman-Ricci curvature and Ricci flow of Kuramoto PLV graphs, window by window.
 
 Workflow:
 1. Load run-wise Kuramoto phase signals from disk.
-2. If missing, simulate them with software_module/KuramotoSimulations.py.
+2. If missing, simulate them with ``hyphi.simulation.kuramoto_simulations`` (the ``sim`` extra).
 3. For each time window, merge all run nodes, compute PLV, and build one graph.
 4. Compute Forman curvature, then Forman Ricci flow.
 5. Save per-window computational outputs.
@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 import networkx as nx
 import numpy as np
 
+from .._optional import needs_extra
 from ..io import load_config
 from ..simulation.simulations import load_connectome
 from .graph_curvatures import compute_frc
@@ -122,8 +123,9 @@ def simulate_missing_phase_files(
 ) -> None:
     """Simulate missing phase files for a list of runs."""
     # The Kuramoto simulation needs JAX, an optional extra: pip install "hyphi[sim]".
-    import jax.numpy as jnp  # noqa: PLC0415
-    from jax import random  # noqa: PLC0415
+    with needs_extra("sim"):
+        import jax.numpy as jnp  # noqa: PLC0415
+        from jax import random  # noqa: PLC0415
 
     from ..simulation.kuramoto_simulations import (  # noqa: PLC0415
         get_plv_graphs,
@@ -165,7 +167,6 @@ def simulate_missing_phase_files(
 
 def resolve_connectome_weights(connectivity_pkl: Path, nodes_per_run: int) -> np.ndarray:
     """Resolve connectome weights for a given number of nodes per run."""
-    # Reuse consolidated connectome loader from code/hyphi/simulation/simulations.py.
     W, _, _ = load_connectome(str(connectivity_pkl))
     W = np.asarray(W, dtype=float)
     np.fill_diagonal(W, 0.0)
@@ -325,7 +326,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--force-simulate-phases",
         action="store_true",
-        help="Regenerate all run phase files with KuramotoSimulations.py even if they already exist.",
+        help="Regenerate all run phase files with the Kuramoto simulator even if they already exist.",
     )
     parser.add_argument("--sim-n-osc", type=int, default=8, help="Oscillator count for simulated phases.")
     parser.add_argument("--sim-dt", type=float, default=0.01)
@@ -588,7 +589,7 @@ def main() -> None:
         )
         np.save(base.with_name(base.name + "_forman_values.npy"), frc_vals)
 
-        # Per-window cluster visualization is deferred behind a future --enable-visualization flag (see #110).
+        # There is no plot of the clusters per window (see #110).
         n_clusters = int(nx.number_connected_components(graph_flow))
 
         summary = {

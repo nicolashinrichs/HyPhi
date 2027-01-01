@@ -1,0 +1,3 @@
+# `hyphi.fnirs`
+
+::: hyphi.fnirs

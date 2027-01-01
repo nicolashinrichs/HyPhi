@@ -17,8 +17,7 @@ minimum-version = "0.10"
 build-dir = "build/{wheel_tag}"
 
 [tool.scikit-build.cmake.define]
-# Default CPU-only build (always works, no nvcc / Metal toolchain needed). Turn an
-# accelerator path on at install time on a machine with the matching toolchain:
+# CPU only by default. To build with an accelerator:
 #   pip install ./native -C cmake.define.HYPHI_NATIVE_CUDA=ON     # needs nvcc
 #   pip install ./native -C cmake.define.HYPHI_NATIVE_METAL=ON    # needs Apple + metal-cpp
 HYPHI_NATIVE_CUDA = "OFF"

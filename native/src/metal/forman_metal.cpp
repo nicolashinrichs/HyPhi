@@ -1,44 +1,13 @@
-// 1d Forman-Ricci curvature: Apple Metal host (metal-cpp).
+// 1d Forman-Ricci curvature: Apple Metal host (metal-cpp, float32).
 //
 // Authored by Felipe Engelberger.
 //
-// PRECISION REGIME: FLOAT32. Apple Metal has no general double (float64) support,
-// so this backend computes in float (float32) on the GPU and widens the result to
-// float64 at the boundary. Parity against the float64 CPU/CUDA reference is exact
-// only to float32 tolerance: relative error on the order of 1e-6. This mirrors the
-// MLX/Metal finding in code/hyphi/backends/metal_mlx.py and the frustra-webgpu
-// WGSL f32 findings.
+// Formula in forman.hpp.
 //
-// REFERENCE IMPLEMENTATION: this file cannot be compiled or validated on the
-// authoring machine (no Metal C++ toolchain wired up). It is written to be built
-// and validated on Apple Silicon by a Metal engineer; the parity harness asserts
-// the ~1e-6 relative tolerance when built.
-//
-// THE MATH (node weights = 1, the only notion this native path implements):
-//   inv_sqrt[k] = 1 / sqrt(we[k])
-//   S[v]        = sum of inv_sqrt[k] over all edges k incident to node v
-//   curv[k]     = 4 - sqrt(we[k]) * (S[ei[k]] + S[ej[k]])
-//
-// This host uses metal-cpp (Apple's single-header C++ bindings for Metal). The
-// .metal source is embedded as a string and compiled at runtime with
-// MTL::Device::newLibrary, so the build does not depend on a precompiled
-// .metallib. The host:
-//   1. acquires the default device (throws if none -> Python falls back to CPU),
-//   2. selects the native atomic-float kernel on Metal 3.0+ devices, or the
-//      atomic_uint CAS bit-cast fallback on older devices,
-//   3. uploads ei/ej/we once into shared-storage MTL buffers (SoA, contiguous),
-//      casting we from double to float at upload,
-//   4. zero-initializes the per-node S buffer,
-//   5. dispatches k_accumulate_S (or k_accumulate_S_cas), then k_edge_curv,
-//   6. widens the float32 out buffer to the caller's double array.
-//
-// ATOMIC-FLOAT CHOICE: native atomic_float (atomic_fetch_add_explicit) is the
-// primary path because it is the cleanest correct option on Metal 3.0+; the
-// atomic_uint compare-and-swap bit-cast loop is the documented fallback for older
-// Metal, which has no native atomic float add. Float addition is not associative,
-// so accumulation order can perturb the low bits, but that is far below the
-// float32 ~1e-6 tolerance this backend already accepts. See forman.metal for the
-// kernel-side rationale.
+// The Metal shader is embedded as a string and compiled at runtime with
+// MTL::Device::newLibrary, so the build needs no .metallib. On devices with Metal 3.0 the
+// sum over the edges uses atomic_float, on older ones a compare-and-swap loop on
+// atomic_uint (see forman.metal).
 
 #include "forman_metal.hpp"
 
@@ -47,8 +16,7 @@
 #include <string>
 #include <vector>
 
-// metal-cpp: Apple's single-header C++ bindings. Exactly one translation unit in
-// the build must define the NS/MTL/CA private implementations; this is that unit.
+// metal-cpp: one file of the build has to define the private implementations.
 #define NS_PRIVATE_IMPLEMENTATION
 #define MTL_PRIVATE_IMPLEMENTATION
 #define CA_PRIVATE_IMPLEMENTATION
@@ -58,11 +26,7 @@ namespace hyphi_native {
 
 namespace {
 
-// The embedded Metal Shading Language source. Kept identical in spirit to
-// src/metal/forman.metal; both kernels and the CAS fallback are present so the
-// host can pick the variant the device supports at runtime. The build can also
-// compile the standalone forman.metal into a .metallib instead; this embedded
-// copy keeps the host self-contained (no on-disk resource lookup at import time).
+// The shader source, with the kernels of src/metal/forman.metal.
 constexpr const char* kFormanMslSource = R"MSL(
 #include <metal_stdlib>
 using namespace metal;
@@ -134,10 +98,8 @@ kernel void k_edge_curv(
 }
 )MSL";
 
-// RAII guard for metal-cpp objects, which use manual retain/release semantics
-// (they are not ARC-managed in C++). Releases on scope exit so no leak survives an
-// early throw. metal-cpp returns +1 (owned) objects from new*/alloc-init and
-// autoreleased (+0) objects from other accessors; only the owned ones go here.
+// Owner of a metal-cpp object that came from a new* call; releases it at the end of its
+// scope.
 template <typename T>
 class MtlOwned {
 public:
@@ -166,9 +128,7 @@ private:
     throw std::runtime_error("hyphi_native Metal backend: " + what);
 }
 
-// True iff the device supports Metal 3.0+ (native atomic float add). Older
-// devices route through the atomic_uint CAS fallback. Metal3 is the family that
-// guarantees the float atomics this backend's primary kernel uses.
+// Whether the device supports Metal 3.0, which has an atomic float add.
 bool supports_metal3(MTL::Device* device) {
     return device->supportsFamily(MTL::GPUFamilyMetal3);
 }
@@ -199,8 +159,7 @@ MtlOwned<MTL::ComputePipelineState> make_pipeline(MTL::Device* device,
 // Allocate a shared-storage buffer of `bytes`, optionally copying `src` in.
 MtlOwned<MTL::Buffer> make_buffer(MTL::Device* device, std::size_t bytes,
                                   const void* src) {
-    // Metal rejects zero-length buffers; pad empty allocations to one element so
-    // the n_edges == 0 case still produces valid (unused) buffers.
+    // Metal rejects buffers of length 0.
     const std::size_t alloc = bytes == 0 ? 1 : bytes;
     MtlOwned<MTL::Buffer> buf(
         device->newBuffer(alloc, MTL::ResourceStorageModeShared));
@@ -216,8 +175,7 @@ MtlOwned<MTL::Buffer> make_buffer(MTL::Device* device, std::size_t bytes,
     return buf;
 }
 
-// Dispatch a 1D grid of `count` threads for `pso`, with the threadgroup width
-// clamped to the pipeline's maximum. Encoder buffers must already be bound.
+// Dispatch `count` threads for `pso`. The buffers must be bound before.
 void dispatch_1d(MTL::ComputeCommandEncoder* enc,
                  MTL::ComputePipelineState* pso, std::size_t count) {
     NS::UInteger tg = pso->maxTotalThreadsPerThreadgroup();
@@ -242,12 +200,10 @@ void compute_forman_1d_metal(std::size_t n_nodes,
                              const double* we,
                              std::size_t n_edges,
                              double* out) {
-    // An empty edge set has nothing to compute; the curvature array is empty.
     if (n_edges == 0) {
         return;
     }
 
-    // 1. Acquire the default Metal device. Null -> throw so Python falls back.
     MtlOwned<MTL::Device> device(MTL::CreateSystemDefaultDevice());
     if (!device) {
         fail("no Metal device is available "
@@ -255,7 +211,7 @@ void compute_forman_1d_metal(std::size_t n_nodes,
              "This machine has no usable Apple GPU; use the CPU backend.");
     }
 
-    // 2. Compile the embedded MSL source at runtime.
+    // Compile the shader.
     NS::String* src = NS::String::string(kFormanMslSource,
                                          NS::StringEncoding::UTF8StringEncoding);
     NS::Error* lib_err = nullptr;
@@ -280,8 +236,7 @@ void compute_forman_1d_metal(std::size_t n_nodes,
         fail("could not create a Metal command queue");
     }
 
-    // 3. Upload SoA inputs once (shared storage). we is widened from the device's
-    //    perspective: stored as float32, cast from the caller's double here.
+    // Upload the edge arrays, the weights in float32.
     std::vector<float> we_f(n_edges);
     for (std::size_t k = 0; k < n_edges; ++k) {
         we_f[k] = static_cast<float>(we[k]);
@@ -294,9 +249,7 @@ void compute_forman_1d_metal(std::size_t n_nodes,
     MtlOwned<MTL::Buffer> buf_we =
         make_buffer(device.get(), n_edges * sizeof(float), we_f.data());
 
-    // 4. Per-node S accumulator, zero-initialized (make_buffer zeroes when no src
-    //    is given). float32 bit pattern of 0.0 is all-zero, so this is a valid
-    //    start for both the native-float and the CAS (uint bits) accumulators.
+    // S starts at zero; the bits of 0.0f are those of 0u, so both kernels can use it.
     MtlOwned<MTL::Buffer> buf_S =
         make_buffer(device.get(), n_nodes * sizeof(float), nullptr);
 
@@ -305,22 +258,17 @@ void compute_forman_1d_metal(std::size_t n_nodes,
 
     const std::uint32_t n_edges_u = static_cast<std::uint32_t>(n_edges);
 
-    // 5. Encode both dispatches into one command buffer. A compute encoder
-    //    serializes its dispatches with respect to one another on Apple GPUs by
-    //    default (each dispatch sees the previous one's writes), so k_edge_curv
-    //    reads a fully accumulated S. Using one encoder keeps that ordering
-    //    barrier implicit; the second dispatch will not begin until the first's
-    //    writes are visible.
-    MTL::CommandBuffer* cmd = queue.get()->commandBuffer();  // autoreleased (+0)
+    // Both kernels go into one command buffer, the second after the first.
+    MTL::CommandBuffer* cmd = queue.get()->commandBuffer();  // autoreleased
     if (!cmd) {
         fail("could not create a Metal command buffer");
     }
-    MTL::ComputeCommandEncoder* enc = cmd->computeCommandEncoder();  // +0
+    MTL::ComputeCommandEncoder* enc = cmd->computeCommandEncoder();
     if (!enc) {
         fail("could not create a Metal compute command encoder");
     }
 
-    // Pass 1: scatter-accumulate S.
+    // Kernel 1: the sums S.
     enc->setComputePipelineState(pso_accum.get());
     enc->setBuffer(buf_ei.get(), 0, 0);
     enc->setBuffer(buf_ej.get(), 0, 1);
@@ -329,10 +277,10 @@ void compute_forman_1d_metal(std::size_t n_nodes,
     enc->setBytes(&n_edges_u, sizeof(n_edges_u), 4);
     dispatch_1d(enc, pso_accum.get(), n_edges);
 
-    // Barrier so pass 2 observes pass 1's writes to S (memory + execution).
+    // Kernel 2 must see what kernel 1 wrote to S.
     enc->memoryBarrier(MTL::BarrierScopeBuffers);
 
-    // Pass 2: per-edge curvature.
+    // Kernel 2: the curvature of every edge.
     enc->setComputePipelineState(pso_curv.get());
     enc->setBuffer(buf_ei.get(), 0, 0);
     enc->setBuffer(buf_ej.get(), 0, 1);
@@ -353,7 +301,7 @@ void compute_forman_1d_metal(std::size_t n_nodes,
         fail("Metal command buffer execution failed: " + msg);
     }
 
-    // 6. Widen the float32 device result to the caller's float64 array.
+    // Widen the result to float64.
     const float* out_f = static_cast<const float*>(buf_out.get()->contents());
     for (std::size_t k = 0; k < n_edges; ++k) {
         out[k] = static_cast<double>(out_f[k]);

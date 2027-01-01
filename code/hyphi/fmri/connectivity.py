@@ -1,14 +1,10 @@
 """
 Connectivity for fMRI ROI time series.
 
-fMRI BOLD is very slow and is analysed on parcellated ROI time series, so connectivity is
-correlation based, not phase based. This module provides windowed Pearson correlation (the
-simple default) and windowed partial correlation (which controls for the other ROIs via the
-precision matrix), each producing the ``(windows, ROIs, ROIs)`` tensor that
-:func:`hyphi.analyses.build_sliding_window_graphs` consumes.
-
-Which of the two is canonical for a given fMRI analysis (Pearson is simpler and more stable;
-partial correlation is sparser and more specific) is a methodological choice for the maintainers.
+The BOLD signal is slow, so the connectivity is a correlation and not a phase-locking value. This module
+computes windowed Pearson correlations and windowed partial correlations, which control for the other
+ROIs, of shape ``(windows, ROIs, ROIs)`` for :func:`hyphi.analyses.build_sliding_window_graphs`.
+Pearson correlation is simpler and more stable, partial correlation is sparser.
 """
 
 # %% Import
@@ -56,15 +52,7 @@ def _windows(n_times: int, win_size: int, win_stride: int) -> range:
 
 
 def _reject_constant_rois(window: np.ndarray, start: int) -> None:
-    """
-    Reject an exactly-constant (dead) ROI as undefined connectivity.
-
-    A constant ROI has zero variance, so its correlation is undefined (NaN). Detecting it by zero
-    peak-to-peak range fails early and names the offending ROI and window (rather than waiting for a
-    downstream NaN). This catches an EXACTLY-constant ROI at any value; a NEAR-constant ROI (tiny
-    jitter) passes here and is caught downstream (roi_partial_correlation rejects the resulting
-    out-of-range partial correlation; Pearson stays bounded in [-1, 1]).
-    """
+    """Raise if a ROI is constant in a window, because its correlation is then undefined."""
     flat = np.flatnonzero(np.ptp(window, axis=1) == 0)
     if flat.size:
         msg = (
@@ -101,12 +89,9 @@ def roi_correlation(roi_timeseries: np.ndarray, win_size: int, win_stride: int) 
 
     Notes
     -----
-    The returned correlations are SIGNED, but the downstream graph builder
-    ``hyphi.analyses.build_sliding_window_graphs`` takes their absolute value (Forman curvature
-    requires non-negative edge weights), so anti-correlation and correlation of equal magnitude
-    become the same edge weight. This function also does not regress motion/global-signal or
-    band-pass; those fMRI confounds must be removed upstream (fMRIPrep-style) or they dominate the
-    correlation.
+    The correlations keep their sign. ``hyphi.analyses.build_sliding_window_graphs`` takes their absolute
+    value, because Forman curvature needs positive edge weights. Regress out motion and global signal and
+    filter the data first, or they dominate the correlation.
 
     """
     data = _check_2d(roi_timeseries)
@@ -132,7 +117,7 @@ def roi_partial_correlation(roi_timeseries: np.ndarray, win_size: int, win_strid
 
     Partial correlation between two ROIs controls for all the others, computed from the
     precision (inverse covariance) matrix: ``pcorr_ij = -P_ij / sqrt(P_ii * P_jj)``. The
-    pseudo-inverse is used for numerical robustness on short or collinear windows.
+    pseudo-inverse is used, because the covariance of a short window can be singular.
 
     Parameters
     ----------
@@ -159,14 +144,13 @@ def roi_partial_correlation(roi_timeseries: np.ndarray, win_size: int, win_strid
     Warns
     -----
     UserWarning
-        If ``win_size <= n_rois``: the per-window covariance is then rank-deficient, so the
-        pseudo-inverse avoids a crash but the partial correlations are statistically unreliable.
+        If ``win_size <= n_rois``: the covariance of a window then has no full rank and the partial
+        correlations are not reliable.
 
     Notes
     -----
-    As with :func:`roi_correlation`, the sign is discarded downstream by
-    ``build_sliding_window_graphs`` (it takes the absolute value). For a reliable estimate use a
-    window much longer than the ROI count (``win_size >> n_rois``).
+    Use windows much longer than the number of ROIs (``win_size >> n_rois``). The sign is kept, as in
+    :func:`roi_correlation`.
 
     """
     data = _check_2d(roi_timeseries)
@@ -197,10 +181,7 @@ def roi_partial_correlation(roi_timeseries: np.ndarray, win_size: int, win_strid
             raise ValueError(msg)
         peak = float(np.abs(pcorr).max())
         if peak > 1.0 + _PCORR_TOL:
-            # Partial correlation is bounded in [-1, 1]; |pcorr| > 1 means the per-window covariance
-            # was near-singular (a near-constant ROI that slips the exactly-constant guard, or
-            # near-collinear ROIs), so the pinv estimate is invalid. Reject rather than feed an
-            # out-of-range edge weight into the curvature pipeline.
+            # |pcorr| > 1 means that the covariance of the window was nearly singular.
             msg = (
                 f"roi_partial_correlation: partial correlation {peak:.3g} exceeds [-1, 1] in the window "
                 f"starting at sample {s}; the window is degenerate (a near-constant or near-collinear ROI "

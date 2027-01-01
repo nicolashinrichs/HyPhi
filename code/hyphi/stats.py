@@ -1,24 +1,16 @@
 """
-Statistical testing for HyPhi: hierarchical permutation, mixed-effects, effect sizes, power.
+Statistics for hyperscanning data nested as dyad, trial and window.
 
-This module replaces the original pooled-permutation approach with tests that
-respect the dyad → trial → window nesting of hyperscanning data.
-Every entry point here is framed as a **proof-of-concept** given the small empirical
-sample (N = 2 dyads in the reference dataset); see :func:`required_sample_size`
-for the N implied by an observed effect at alpha=0.05, power=0.80.
+* Permutation tests that permute condition labels within each dyad, trial by trial.
+* Linear mixed-effects models (statsmodels) with a random intercept per dyad and, optionally, a
+  variance component per trial.
+* Cohen's d, for two samples and per window.
+* The number of dyads needed to detect an effect of a given size.
+* Conversion of arrays of shape ``(n_freq, n_trials, n_windows)`` to long-form tables.
 
-Reviewer-driven changes (2026-04):
-  * Hierarchical permutation tests that permute condition labels *within* each
-    dyad at the trial level, keeping window blocks intact.
-  * Mixed-effects fitter wrapper (statsmodels) with dyad-level random intercept
-    and optional trial-level nested variance component.
-  * Cohen's d (scalar and per-window time series) for interpretable effect sizes.
-  * Power-analysis helper reporting the minimum N dyads needed to detect an
-    observed effect size at conventional thresholds.
-  * Long-form data reshaper for arrays of shape ``(n_freq, n_trials, n_windows)``.
-
-The old pooled tests in ``experiments/scripts/hyper_ccor_ragg_frc.py`` remain
-intact for backward compatibility; this module is additive.
+With few dyads the tests have little power; :func:`required_sample_size` gives the number needed for an
+effect at alpha=0.05 and power=0.80. ``experiments/scripts/hyper_ccor_ragg_frc.py`` holds the earlier
+tests, which pool all windows.
 
 Years: 2026
 """
@@ -34,6 +26,8 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 from scipy.stats import energy_distance
+
+from hyphi._optional import needs_extra
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -94,12 +88,9 @@ def entropy_to_long_df(
 
     Notes
     -----
-    The ``trial_id`` column is ``f"{dyad}__{condition}__{trial}"`` so trials
-    within a dyad stay distinct across conditions: the per-condition trial index
-    restarts at 0, so omitting the condition would merge trial blocks across
-    conditions. (A single recording per (dyad, condition) is assumed; repeated
-    recordings would reuse a trial index and must be enumerated distinctly.)
-    This is the block used by the hierarchical permutation scheme.
+    The ``trial_id`` column is ``f"{dyad}__{condition}__{trial}"``, because the trial index restarts
+    at 0 in every condition. The permutation tests use it as the block. There should be one
+    recording per dyad and condition.
 
     """
     rows = []
@@ -180,8 +171,7 @@ def cohens_d_timeseries(arr_a: np.ndarray, arr_b: np.ndarray, axis: int = 0) -> 
     """
     Cohen's d computed independently at each index along the non-``axis`` axes.
 
-    Use this to obtain a per-window (or per-time-bin) effect-size time series
-    between two conditions.
+    For example the effect size between two conditions in every window.
 
     Parameters
     ----------
@@ -229,10 +219,8 @@ def mixed_effects_test(
     """
     Fit a linear mixed-effects model with dyad-level random intercept.
 
-    Respects dyad → trial → window nesting: pass ``groups="dyad"`` for the
-    top-level random intercept, and optionally
-    ``vc_formula={"trial": "0 + C(trial_id)"}`` for a trial-level variance
-    component nested within each dyad.
+    Pass ``groups="dyad"`` for a random intercept per dyad, and optionally
+    ``vc_formula={"trial": "0 + C(trial_id)"}`` for a variance component per trial within each dyad.
 
     Parameters
     ----------
@@ -268,7 +256,8 @@ def mixed_effects_test(
     >>> print(result.summary())
 
     """
-    import statsmodels.formula.api as smf  # noqa: PLC0415  (optional extra: hyphi[stats])
+    with needs_extra("stats"):
+        import statsmodels.formula.api as smf  # noqa: PLC0415
 
     if re_formula is None:
         re_formula = "1"
@@ -292,9 +281,7 @@ def _default_test_stat(df: pd.DataFrame, value_col: str, condition_col: str) -> 
     """
     Multi-group test statistic: sum of squared pairwise mean differences.
 
-    Equivalent to ``|mean_a - mean_b|²`` for K=2 groups, generalizes smoothly
-    to K>2, and is permutation-valid under the sharp null of label
-    exchangeability.  Always non-negative (use ``tail="right"``).
+    For two groups this is ``|mean_a - mean_b|²``. It is never negative, so use ``tail="right"``.
     """
     conditions = np.unique(df[condition_col].values)
     means = {str(c): df.loc[df[condition_col] == c, value_col].mean() for c in conditions}
@@ -305,15 +292,14 @@ def _default_test_stat(df: pd.DataFrame, value_col: str, condition_col: str) -> 
     return float(total)
 
 
-# Below this many distinct within-dyad label arrangements, the smallest reachable
-# p-value (~1/space) exceeds 0.05, so significance is structurally impossible.
+# With fewer arrangements of the labels than this, no p-value below 0.05 is possible.
 _MIN_PERMUTATION_SPACE = 20
 
 
 def _validate_hierarchical_input(
     data: pd.DataFrame, value_col: str, condition_col: str, dyad_col: str, trial_col: str
 ) -> None:
-    """Reject inputs that would silently corrupt the hierarchical permutation scheme."""
+    """Refuse input that the permutation test cannot use."""
     required = {value_col, condition_col, dyad_col, trial_col}
     missing = required - set(data.columns)
     if missing:
@@ -322,24 +308,16 @@ def _validate_hierarchical_input(
     if len(data) == 0:
         raise ValueError("Empty data: the hierarchical permutation test needs at least one row.")
 
-    # Missing values in ANY of the four columns silently corrupt the scheme:
-    #  - condition: slips past the uniqueness guard below (nunique ignores NaN)
-    #    and makes the observed statistic NaN -> minimum p-value for ANY data;
-    #  - value: dropped by the statistic's mean (an unrequested complete-case analysis);
-    #  - dyad / trial: dropped by groupby (NaN keys are excluded), so those rows
-    #    never enter the permutation index and their labels are frozen, biasing
-    #    the null. Refuse all of them.
+    # A missing condition makes the statistic NaN and the p-value minimal, a missing value is
+    # dropped by the mean, and rows without a dyad or trial are never permuted.
     for col in (condition_col, value_col, dyad_col, trial_col):
         if data[col].isna().any():
             raise ValueError(f"Column '{col}' contains missing values; drop or impute them first.")
-    # isna() is False for +/-inf, but an inf value still makes the statistic
-    # non-finite and the p-value meaningless; reject it here for a clear error.
+    # isna() is False for infinite values.
     if not np.isfinite(data[value_col].to_numpy(dtype=float)).all():
         raise ValueError(f"Column '{value_col}' contains non-finite values (inf); clean them first.")
 
-    # Each (dyad, trial) block must carry exactly one condition, otherwise the
-    # per-trial condition table silently drops labels and the null distribution
-    # degenerates.
+    # Each block of dyad and trial must have one condition.
     conds_per_trial = data.groupby([dyad_col, trial_col])[condition_col].nunique()
     if (conds_per_trial > 1).any():
         offending = conds_per_trial[conds_per_trial > 1].index.tolist()[:5]
@@ -354,11 +332,8 @@ def _validate_hierarchical_input(
 
 
 def _check_permutation_design(data: pd.DataFrame, condition_col: str, dyad_col: str, trial_col: str) -> None:
-    """Refuse a degenerate within-dyad design; warn when it is too small for significance."""
-    # The null permutes condition labels WITHIN each dyad. If no dyad carries more
-    # than one condition (a between-subjects design), every permutation is the
-    # identity and the test returns p=1.0 for ANY effect: the wrong tool, not a
-    # non-significant result. Refuse it explicitly.
+    """Refuse a design without conditions to permute within a dyad; warn when it is too small."""
+    # If every dyad has one condition only, each permutation is the identity and p is always 1.
     conds_per_dyad = data.groupby(dyad_col)[condition_col].nunique()
     if not (conds_per_dyad > 1).any():
         raise ValueError(
@@ -368,15 +343,7 @@ def _check_permutation_design(data: pd.DataFrame, condition_col: str, dyad_col: 
             "test that permutes across dyads."
         )
 
-    # Warn (do not refuse) when the within-dyad permutation space is so small that
-    # significance is structurally unreachable: the smallest reachable p-value is
-    # ~1/(number of distinct arrangements), so below the threshold below it can
-    # exceed 0.05 regardless of effect size. (In the extreme single-dyad,
-    # one-trial-per-condition case the only labelling is identity-or-swap, and the
-    # sign-symmetric squared-mean-difference default makes the swap reproduce the
-    # observed value, flooring p near 0.5; across many dyads the independent
-    # per-dyad swaps grow the space and significance becomes reachable, which is
-    # why the threshold is on the product of per-dyad arrangement counts.)
+    # The smallest possible p-value is about 1 / (number of arrangements over all dyads).
     n_arrangements = 1
     for _, d_df in data.groupby(dyad_col):
         counts = d_df.drop_duplicates(subset=[trial_col])[condition_col].value_counts().to_numpy()
@@ -421,13 +388,10 @@ def hierarchical_permutation_test(
     tail: str = "right",
 ) -> dict[str, Any]:
     """
-    Hierarchical permutation test respecting dyad → trial → window nesting.
+    Permutation test for data nested as dyad, trial and window.
 
-    Under the null, condition labels are assumed exchangeable **within** each
-    dyad at the trial level.  All rows belonging to the same ``trial_id`` keep
-    the same condition label during permutation, preserving the
-    window-within-trial block.  Dyad identities are never crossed, which
-    avoids the pseudo-replication the reviewer flagged.
+    The condition labels are permuted within each dyad, trial by trial: all rows of a trial keep one
+    label. This treats the trials of a dyad as exchangeable between conditions if there is no effect.
 
     Parameters
     ----------
@@ -451,18 +415,16 @@ def hierarchical_permutation_test(
     seed : int
         RNG seed for reproducibility.
     tail : {"right", "two-sided"}
-        ``"right"`` for non-negative test statistics such as the default
-        (this is the correct default); ``"two-sided"`` for statistics that
-        can take either sign.
+        ``"right"`` for statistics that are never negative, such as the default; ``"two-sided"`` for
+        statistics of either sign.
 
     Returns
     -------
     dict
         Keys: ``observed_stat``, ``null_distribution``, ``p_value``,
         ``n_perms``, ``n_dyads``, ``n_trials_per_dyad``, ``tail``.
-        ``n_trials_per_dyad`` counts the permutable trial blocks per dyad,
-        i.e. trials summed ACROSS conditions (a dyad with 4 trials in each of
-        2 conditions reports 8).
+        ``n_trials_per_dyad`` counts the trials of a dyad over all conditions (8 for 4 trials in
+        each of 2 conditions).
 
     """
     if n_perms < 1:
@@ -470,8 +432,7 @@ def hierarchical_permutation_test(
 
     _validate_hierarchical_input(data, value_col, condition_col, dyad_col, trial_col)
 
-    # Positional row indices are used below; a non-default index (e.g. after
-    # filtering or concatenation) would silently shuffle the wrong rows.
+    # The code below uses row positions.
     data = data.reset_index(drop=True)
 
     if test_stat_fn is None:
@@ -487,8 +448,7 @@ def hierarchical_permutation_test(
     dyad_trial_info: dict[Any, tuple[np.ndarray, np.ndarray]] = {}
     n_trials_per_dyad: dict[Any, int] = {}
     for d, d_df in data.groupby(dyad_col):
-        # Sorted (by string form, so mixed-type ids cannot crash the comparison)
-        # so the drawn permutations do not depend on row order.
+        # Sorted, so that the permutations do not depend on the row order.
         trial_ids = np.asarray(sorted(d_df[trial_col].drop_duplicates(), key=str), dtype=object)
         trial_conds = (
             d_df.drop_duplicates(subset=[trial_col]).set_index(trial_col).loc[trial_ids, condition_col].to_numpy()
@@ -497,7 +457,6 @@ def hierarchical_permutation_test(
         n_trials_per_dyad[d] = len(trial_ids)
 
     trial_to_row_idx: dict[tuple[Any, Any], np.ndarray] = {}
-    # Index labels equal positions here thanks to the reset_index above.
     for (d, t), rows in data.groupby(by=[dyad_col, trial_col]).groups.items():  # ty: ignore[not-iterable]  # grouping by two columns yields 2-tuple keys
         trial_to_row_idx[(d, t)] = np.asarray(rows)
 
@@ -605,11 +564,9 @@ def required_sample_size(
     """
     Minimum dyads per condition to detect an effect of the given size.
 
-    Uses :class:`statsmodels.stats.power.TTestIndPower`, which assumes a
-    between-groups two-sample t-test.  For a paired / within-dyad design
-    the actual requirement is smaller by roughly sqrt(2) at zero paired
-    correlation and more with higher correlation; use this as an upper
-    bound for hyperscanning designs where every dyad sees every condition.
+    Uses :class:`statsmodels.stats.power.TTestIndPower`, a two-sample t-test between groups. Where
+    every dyad sees every condition fewer dyads are needed (by roughly sqrt(2) at zero paired
+    correlation, and more with higher correlation), so the result is an upper bound.
 
     Parameters
     ----------
@@ -631,7 +588,8 @@ def required_sample_size(
         ``n_total``, ``alternative``.  ``n_per_group`` is ``inf`` for d == 0.
 
     """
-    from statsmodels.stats.power import TTestIndPower  # noqa: PLC0415  (optional extra: hyphi[stats])
+    with needs_extra("stats"):
+        from statsmodels.stats.power import TTestIndPower  # noqa: PLC0415
 
     if effect_size == 0:
         return {

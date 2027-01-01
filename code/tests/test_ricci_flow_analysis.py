@@ -1,10 +1,8 @@
 """
 Tests for the Forman-Ricci flow.
 
-forman_ricci_flow evolves edge weights proportionally to Forman curvature over iterations
-(rescaling them, not necessarily smoothing them: at large steps the weights can collapse). These
-tests check that it runs, updates and snapshots weights, is deterministic, does not mutate its
-input, and does not crash on degenerate graphs.
+forman_ricci_flow changes the edge weights in proportion to their Forman curvature, step by step. At large
+steps the weights can collapse.
 """
 
 # %% Import
@@ -21,7 +19,7 @@ def _small_world():
 
 
 class TestFormanRicciFlow:
-    """The Forman-Ricci flow updates weights, converges, and is deterministic."""
+    """Weights, stored curvature, repeated runs, and small graphs."""
 
     def test_returns_graph_with_curvature_and_updated_weights(self):
         """The flow returns a graph carrying Forman curvature and modified edge weights."""
@@ -30,12 +28,12 @@ class TestFormanRicciFlow:
         assert isinstance(out, nx.Graph)
         assert out.number_of_edges() == graph.number_of_edges()
         assert nx.get_edge_attributes(out, "formanCurvature")
-        # The default initial weight is 1.0; the flow should move at least one weight off 1.0.
+        # The weights start at 1.0.
         weights = list(nx.get_edge_attributes(out, "weight").values())
         assert any(w != pytest.approx(1.0) for w in weights)
 
     def test_records_original_frc(self):
-        """original_FRC holds the PRE-flow curvature values (not garbage, not the post-flow curvature)."""
+        """original_FRC holds the curvature before the flow."""
         graph = _small_world()
         pre = nx.get_edge_attributes(compute_frc(graph, method="1d"), "formanCurvature")
         out = forman_ricci_flow(graph, iterations=3, step=0.1, delta=1e-3, method="1d")
@@ -55,8 +53,8 @@ class TestFormanRicciFlow:
         np.testing.assert_allclose(list(wa.values()), [wb[k] for k in wa], rtol=0, atol=0)
 
     def test_does_not_mutate_input(self):
-        """The flow leaves the input untouched even when it is already curvature-annotated."""
-        graph = compute_frc(_small_world(), method="1d")  # pre-curved: the entry guard will not rebind G
+        """The flow does not change its input, also when it already has a curvature."""
+        graph = compute_frc(_small_world(), method="1d")  # with a curvature
         before = {(u, v): dict(data) for u, v, data in graph.edges(data=True)}
         forman_ricci_flow(graph, iterations=3, step=0.1, delta=1e-3, method="1d")
         after = {(u, v): dict(data) for u, v, data in graph.edges(data=True)}
@@ -70,7 +68,7 @@ class TestFormanRicciFlow:
         assert out.number_of_edges() == 1
 
     def test_edgeless_graph(self):
-        """An edgeless graph does not crash and returns no edges."""
+        """A graph without edges stays one."""
         graph = nx.Graph()
         graph.add_nodes_from([0, 1, 2])
         out = forman_ricci_flow(graph, iterations=3, step=0.1, delta=1e-3, method="1d")

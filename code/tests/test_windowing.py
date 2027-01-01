@@ -1,8 +1,7 @@
 """
 Tests for Sliding-Window PLV Graph Construction.
 
-Verifies windowing mechanics and PLV properties using
-synthetic phase signals.
+Uses synthetic phase signals.
 """
 
 # %% Import
@@ -98,7 +97,7 @@ class TestSlidingWindowPLV:
             assert G.number_of_nodes() == N
 
     def test_explicit_samples_axis_handles_time_first_input(self):
-        """(T, N) input is handled when the caller declares samples_axis=0 (no shape-based guessing)."""
+        """samples_axis=0 reads (T, N) input."""
         N, T = 4, 600
         np.random.seed(42)
         phases = np.random.uniform(0, 2 * np.pi, (T, N))  # (T, N) format
@@ -107,13 +106,13 @@ class TestSlidingWindowPLV:
         assert graphs[0].number_of_nodes() == N
 
     def test_more_channels_than_samples_is_not_silently_transposed(self):
-        """A short window with N > T is treated as (N, T) by default, not silently transposed (issue #92)."""
+        """More channels than samples: the input is still read as (N, T) (issue #92)."""
         N, T = 64, 40  # more channels than time samples
         np.random.seed(42)
         phases = np.random.uniform(0, 2 * np.pi, (N, T))
         graphs = sliding_window_plv(phases, 20, 10)
         assert len(graphs) > 0
-        # Nodes are the N channels, not the T time samples (the old heuristic would have transposed).
+        # one node per channel
         assert graphs[0].number_of_nodes() == N
 
 
@@ -142,7 +141,7 @@ class TestBuildGraphsFromMatrices:
 
 
 class TestPLVConsolidation:
-    """The scalar, matrix, and benchmarks PLV all agree (one canonical implementation)."""
+    """All functions for the PLV agree."""
 
     def test_pair_matches_matrix(self):
         """compute_plv_pair(i, j) equals the (i, j) entry of compute_plv_matrix."""
@@ -155,7 +154,7 @@ class TestPLVConsolidation:
                 assert compute_plv_pair(phases[i], phases[j]) == pytest.approx(matrix[i, j], abs=1e-10)
 
     def test_benchmarks_delegates_to_canonical(self):
-        """benchmarks.compute_plv returns exactly what the canonical pair function returns."""
+        """benchmarks.compute_plv returns what compute_plv_pair returns."""
         rng = np.random.default_rng(1)
         a = rng.uniform(0, 2 * np.pi, 400)
         b = rng.uniform(0, 2 * np.pi, 400)
@@ -163,7 +162,7 @@ class TestPLVConsolidation:
 
     @pytest.mark.skipif(importlib.util.find_spec("jax") is None, reason="needs the sim extra")
     def test_jax_plv_matches_numpy(self):
-        """JAX Kuramoto get_plv_matrix equals numpy compute_plv_matrix (pins the documented equivalence)."""
+        """get_plv_matrix (JAX) equals compute_plv_matrix (NumPy)."""
         from hyphi.simulation.kuramoto_simulations import get_plv_matrix
 
         rng = np.random.default_rng(0)

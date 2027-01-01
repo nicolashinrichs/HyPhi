@@ -1,26 +1,15 @@
 """
-Benchmarks for HyPhi: standard hyperscanning metrics and classifier evaluation.
+Standard hyperscanning metrics, and classifiers that compare them with curvature features.
 
-Three families of benchmark features for head-to-head comparison against
-curvature-entropy features (reviewer-driven addition, 2026-04):
+1. Phase-based metrics (PLV, wPLI, imaginary coherence), for data with phase time series.
+2. Graph metrics (global efficiency, modularity, assortativity, mean clustering) of the
+   windowed graphs on which the curvature is computed.
+3. Connectivity-matrix features: cross-brain and within-brain strengths and graph summaries
+   of an inter-brain connectivity matrix, for example circular correlation (CCORR).
 
-1. **Phase-based metrics** (PLV, wPLI, imaginary coherence) — for pipelines
-   where raw phase time series are available (Kuramoto simulation path).
-2. **Graph-theoretic metrics** (global efficiency, modularity, assortativity,
-   mean clustering) — computed on the same windowed graphs HyPhi uses for
-   curvature, addressing the reviewer's *"computed on the same windowed
-   graphs"* point directly.
-3. **Connectivity-matrix features** — cross- and within-brain strengths and
-   graph summaries derived from a pre-computed inter-brain circular-correlation
-   (CCORR) matrix.  This is the empirical path in the reference dataset, where
-   raw phase is not persisted alongside the connectivity outputs.
-
-A cross-validated classifier (:func:`classify_curvature_vs_benchmarks`) compares
-feature sets using :class:`sklearn.model_selection.StratifiedGroupKFold` on
-the dyad grouping, so train/test splits never leak across dyads.  Results
-should be read as a **proof-of-concept**; with N = 2 empirical dyads, even
-group-aware CV yields a best-of-two split whose variance dominates any
-between-feature difference.
+:func:`classify_curvature_vs_benchmarks` compares feature sets with cross-validation that keeps
+each dyad on one side of a split. With only a few dyads the scores vary too much between splits to
+rank the feature sets.
 
 Years: 2026
 """
@@ -103,7 +92,6 @@ def compute_plv(phases_i: np.ndarray, phases_j: np.ndarray) -> float:
         PLV in [0, 1]; 1.0 means perfect phase locking.
 
     """
-    # Delegate to the canonical PLV implementation in modeling.windowing.
     return compute_plv_pair(phases_i, phases_j)
 
 
@@ -157,7 +145,7 @@ def compute_imaginary_coherence(
     Returns
     -------
     tuple
-        ``(freqs, imag_coh)`` — frequency array and ``|Im(coherence)|``.
+        ``(freqs, imag_coh)``: frequency array and ``|Im(coherence)|``.
 
     """
     from scipy.signal import csd, welch  # noqa: PLC0415 - lazy: keep scipy.signal out of `import hyphi`
@@ -225,14 +213,11 @@ def connectivity_matrix_features(
     weight_threshold: float = 0.0,
 ) -> dict[str, float]:
     """
-    Extract a fixed-length vector of standard connectivity summaries.
+    Summarise one windowed inter-brain correlation matrix.
 
-    Extract from a single windowed inter-brain correlation matrix.
-
-    Splits a ``(2n x 2n)`` matrix into three blocks — within-A (top-left),
-    within-B (bottom-right), and cross-brain A-B (top-right) — and computes
-    block-wise means/std plus whole-graph summaries.  All outputs are real
-    scalars suitable as classifier features.
+    Splits a ``(2n x 2n)`` matrix into three blocks, within A (top left), within B (bottom right) and
+    cross-brain (top right), and computes their means and standard deviations and summaries of the
+    whole graph.
 
     Parameters
     ----------
@@ -248,7 +233,7 @@ def connectivity_matrix_features(
     Returns
     -------
     dict
-        Feature name → value.  Canonical order is ``_FEATURE_NAMES``.
+        Feature name and value, in the order of ``_FEATURE_NAMES``.
 
     """
     M = np.asarray(corr_matrix, dtype=float)
@@ -302,8 +287,8 @@ def extract_window_features(
     Parameters
     ----------
     ccorr_tensor : np.ndarray
-        Shape ``(n_freq, n_trials, n_windows, 2n, 2n)`` — the on-disk layout
-        produced by ``hyper_ccorr_{frc,aug_frc}.py``.
+        Shape ``(n_freq, n_trials, n_windows, 2n, 2n)``, as written by
+        ``hyper_ccorr_{frc,aug_frc}.py``.
     n_ch_per_subject : int
         Channels per subject.
     weight_threshold : float
@@ -312,7 +297,7 @@ def extract_window_features(
     Returns
     -------
     tuple
-        ``(features, feature_names)`` — ``features`` has shape
+        ``(features, feature_names)``; ``features`` has shape
         ``(n_freq, n_trials, n_windows, n_features)``.
 
     """
@@ -351,13 +336,12 @@ def classify_curvature_vs_benchmarks(
     X_combined: np.ndarray | None = None,
 ) -> dict[str, Any]:
     """
-    Cross-validated head-to-head classification of curvature vs. benchmark features.
+    Compare curvature and benchmark features in a cross-validated classification.
 
     When ``groups`` is provided (typically dyad id),
     :class:`sklearn.model_selection.StratifiedGroupKFold` keeps every dyad's
-    rows on one side of each split — this prevents leakage and mirrors the
-    reviewer's hierarchical concern.  Otherwise the splitter falls back to
-    :class:`StratifiedKFold`.
+    rows on one side of each split, which prevents leakage across dyads. Otherwise the splitter falls
+    back to :class:`StratifiedKFold`.
 
     Parameters
     ----------
@@ -387,15 +371,15 @@ def classify_curvature_vs_benchmarks(
         Keys include ``curvature_scores``, ``benchmark_scores``,
         ``curvature_mean/std``, ``benchmark_mean/std``, ``cv_splitter``,
         ``scoring``, ``classifier``, ``n_samples``, ``n_classes``,
-        ``n_groups`` — plus ``combined_*`` if ``X_combined`` was supplied.
+        ``n_groups``, and ``combined_*`` with ``X_combined``.
 
     """
-    from sklearn.ensemble import RandomForestClassifier  # noqa: PLC0415 - lazy: keep sklearn out of `import hyphi`
-    from sklearn.linear_model import LogisticRegression  # noqa: PLC0415 - lazy: keep sklearn out of `import hyphi`
+    from sklearn.ensemble import RandomForestClassifier  # noqa: PLC0415
+    from sklearn.linear_model import LogisticRegression  # noqa: PLC0415
     from sklearn.model_selection import StratifiedGroupKFold, StratifiedKFold, cross_val_score  # noqa: PLC0415
-    from sklearn.pipeline import make_pipeline  # noqa: PLC0415 - lazy: keep sklearn out of `import hyphi`
-    from sklearn.preprocessing import StandardScaler  # noqa: PLC0415 - lazy: keep sklearn out of `import hyphi`
-    from sklearn.svm import SVC  # noqa: PLC0415 - lazy: keep sklearn out of `import hyphi`
+    from sklearn.pipeline import make_pipeline  # noqa: PLC0415
+    from sklearn.preprocessing import StandardScaler  # noqa: PLC0415
+    from sklearn.svm import SVC  # noqa: PLC0415
 
     X_curvature = np.asarray(X_curvature, dtype=float)
     X_benchmarks = np.asarray(X_benchmarks, dtype=float)
@@ -473,9 +457,7 @@ def classify_curvature_vs_benchmarks(
 # Curvature x Entropy comparison matrix
 # ====================================================
 
-# (curvature name) -> (vectorised curvature function, the edge attribute it writes).
-# FRC and AFRC both write "formanCurvature" (AFRC is FRC with the augmented method); ORC writes
-# "ricciCurvature". The functions are imported lazily so importing benchmarks stays light.
+# Curvature name -> the edge attribute that its function writes.
 _CURVATURE_ATTR = {
     "frc": "formanCurvature",
     "afrc": "formanCurvature",
@@ -503,15 +485,12 @@ def curvature_entropy_matrix(
     estimators: tuple[str, ...] = ("vasicek", "kde_plugin", "kozachenko"),
 ) -> pd.DataFrame:
     """
-    Score every (curvature notion, entropy estimator) pair on a graph series.
+    Compute the entropy of a graph series for every pair of curvature and entropy estimator.
 
-    For each combination, this annotates the graphs with the curvature, computes the entropy of
-    the curvature distribution per graph (the entropy-over-sweep trace), and records fit metrics:
-    how much the trace responds across the series (``std_entropy`` and ``entropy_range``, a
-    sensitivity proxy when the series sweeps a known structural transition) and where the largest
-    change occurs (``transition_x``, the detected transition point). The series can come from any
-    source, so the modality axis of the matrix is realized by passing a graph series built from a
-    given modality or from the simulation ground truth (for example a Watts-Strogatz sweep).
+    For each pair the function computes the entropy of the curvature distribution of every graph and
+    reports how much it varies over the series (``std_entropy``, ``entropy_range``) and where it changes
+    most (``transition_x``). On a series with a known transition, such as a Watts-Strogatz sweep, this
+    shows which pairs respond to it.
 
     Parameters
     ----------
@@ -523,23 +502,21 @@ def curvature_entropy_matrix(
     curvatures : tuple of str
         Curvature notions to score: any of ``"frc"``, ``"afrc"``, ``"orc"``.
     estimators : tuple of str
-        Entropy estimator names. Any key of ``hyphi.modeling.entropies.ESTIMATORS`` that scores a
-        curvature distribution; this excludes ``"von_neumann"``, which is a graph-spectral entropy
-        that ignores the curvature and so is not meaningful for this matrix.
+        Entropy estimator names: any key of ``hyphi.modeling.entropies.ESTIMATORS`` except
+        ``"von_neumann"``, which does not use the curvature.
 
     Returns
     -------
     pd.DataFrame
-        One row per (curvature, entropy) pair, with the fit metrics as columns. ``std_entropy`` and
-        ``entropy_range`` are NaN when fewer than two graphs yield a finite entropy (the spread is
-        then undefined); ``frac_finite`` always reports how much of the series was usable.
+        One row per pair of curvature and estimator. ``std_entropy`` and ``entropy_range`` are NaN when
+        fewer than two graphs have a finite entropy; ``frac_finite`` is the share of graphs that do.
 
     Raises
     ------
     ValueError
         If ``graph_series`` is empty; if ``x_values`` length does not match the number of graphs;
-        if a curvature name is unknown; or if an estimator does not consume a curvature distribution
-        (no ``curvature`` argument, e.g. ``"von_neumann"``).
+        if a curvature name is unknown; or if an estimator does not use the curvature
+        (``"von_neumann"``).
 
     """
     series = list(graph_series)
@@ -553,9 +530,7 @@ def curvature_entropy_matrix(
         )
         raise ValueError(msg)
 
-    # Resolve and validate every estimator up front (fail fast, before any curvature computation): the
-    # matrix scores curvature distributions, so an estimator with no ``curvature`` argument (von_neumann,
-    # a graph-spectral entropy) is rejected loudly rather than aborting mid-matrix with a raw TypeError.
+    # Check the estimators before any curvature is computed.
     resolved = {}
     for ename in estimators:
         estimator = get_estimator(ename)
@@ -573,9 +548,8 @@ def curvature_entropy_matrix(
         attr = _CURVATURE_ATTR[cname]
         for ename, estimator in resolved.items():
             trace = np.array([estimator(graph, curvature=attr) for graph in curved], dtype=float)
-            # Some estimators return inf/nan on pathological distributions (a near-regular graph
-            # gives a peaked curvature spectrum), so compute every metric on the finite subset and
-            # report the finite fraction as a robustness signal for that combination.
+            # Some estimators return inf or NaN, for example on a near-regular graph. The metrics use the
+            # finite values.
             finite_mask = np.isfinite(trace)
             finite = trace[finite_mask]
             if finite.size > 1:
@@ -584,8 +558,7 @@ def curvature_entropy_matrix(
                 std_entropy = float(finite.std())
                 entropy_range = float(finite.max() - finite.min())
             else:
-                # The spread (std, range) and a transition are undefined with fewer than two finite points;
-                # report NaN so a single finite value is not mistaken for a genuinely flat trace.
+                # With fewer than two finite values there is no spread and no transition.
                 transition_x = std_entropy = entropy_range = float("nan")
             records.append(
                 {

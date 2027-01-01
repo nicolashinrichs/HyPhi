@@ -1,8 +1,7 @@
 """Tests for the fNIRS module.
 
-Checks haemoglobin conversion on a synthetic fNIRS recording, the windowed correlation
-connectivity, and the end-to-end path from haemoglobin time series to a curvature-entropy
-series through HyPhi's graph pipeline.
+Conversion to haemoglobin on a synthetic recording, windowed correlations, and the way from haemoglobin
+time series to curvature entropies.
 """
 
 # %% Import
@@ -49,14 +48,14 @@ class TestHaemoglobinConversion:
         assert hbo.shape[0] == 3  # one hbo channel per source-detector pair
 
     def test_tddr_changes_the_result(self):
-        """tddr=True applies motion correction, so it is not a no-op vs tddr=False."""
+        """The motion correction (tddr=True) changes the result."""
         raw = _synthetic_cw_amplitude_raw(seed=2)
         hb_on = haemoglobin_data(to_haemoglobin(raw.copy(), tddr=True), chroma="hbo")
         hb_off = haemoglobin_data(to_haemoglobin(raw.copy(), tddr=False), chroma="hbo")
         assert not np.allclose(hb_on, hb_off)
 
     def test_ppf_is_forwarded(self):
-        """The partial pathlength factor scales the Beer-Lambert output, so changing it changes hbo."""
+        """The partial pathlength factor changes the result."""
         raw = _synthetic_cw_amplitude_raw(seed=3)
         hb6 = haemoglobin_data(to_haemoglobin(raw.copy(), ppf=6.0, tddr=False), chroma="hbo")
         hb60 = haemoglobin_data(to_haemoglobin(raw.copy(), ppf=60.0, tddr=False), chroma="hbo")
@@ -90,28 +89,27 @@ class TestWindowedCorrelation:
             windowed_correlation(data, win_size=1, win_stride=1)
 
     def test_rejects_window_longer_than_series(self):
-        """win_size > n_times fits no window and is rejected with a clear error (not an opaque stack error)."""
+        """A window longer than the series is refused."""
         data = np.random.default_rng(0).standard_normal((4, 50))
         with pytest.raises(ValueError, match="exceeds the series length"):
             windowed_correlation(data, win_size=100, win_stride=10)
 
     def test_rejects_dead_channel(self):
-        """A zero-variance (dead/saturated) channel is rejected loudly, not silently NaN-collapsed."""
+        """A channel that is constant at 0 is refused."""
         data = np.random.default_rng(0).standard_normal((4, 200))
         data[2, :] = 0.0  # a dead optode (constant zero)
         with pytest.raises(ValueError, match="zero variance"):
             windowed_correlation(data, win_size=100, win_stride=50)
 
     def test_rejects_saturated_nonzero_channel(self):
-        """A channel railed at a NONZERO constant (roundoff variance ~1e-31, finite corrcoef) is still
-        rejected: peak-to-peak detection catches it where a NaN-only check would slip it through."""
+        """A channel that is constant at another value is refused, although its correlation is finite."""
         data = np.random.default_rng(0).standard_normal((3, 200))
         data[1, :] = 4.2  # a saturated optode at a nonzero rail
         with pytest.raises(ValueError, match="zero variance"):
             windowed_correlation(data, win_size=200, win_stride=1)
 
     def test_rejects_nonpositive_stride(self):
-        """win_stride < 1 is rejected with a clear error, not an opaque range()/stack failure."""
+        """win_stride < 1 is refused."""
         data = np.random.default_rng(0).standard_normal((4, 50))
         with pytest.raises(ValueError, match="win_stride must be at least 1"):
             windowed_correlation(data, win_size=10, win_stride=0)
@@ -134,10 +132,10 @@ class TestEndToEnd:
 
 
 class TestSignedCorrelationIsAbsed:
-    """The downstream graph builder takes |connectivity|, so the correlation sign is discarded."""
+    """build_sliding_window_graphs takes the absolute value of a correlation."""
 
     def test_anticorrelation_equals_correlation_in_graph_weights(self):
-        """+r and -r of equal magnitude give identical graph edge weights (sign is discarded by abs)."""
+        """+r and -r give the same edge weight."""
         base = np.random.default_rng(0).standard_normal((1, 300))
         pos = np.vstack([base, base])  # corr(ch0, ch1) = +1
         neg = np.vstack([base, -base])  # corr(ch0, ch1) = -1

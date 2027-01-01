@@ -1,48 +1,42 @@
 # hyphi – **code**
 
-    Last update:    June 4, 2026
-    Status:         work in progress
-
 ***
 
-## Description
+## The `hyphi` Python package
 
-*List relevant information one needs to know about the code of this research project.
-For instance, one could describe the computational model that was applied,
-and which statistical approach has been chosen for.*
+The package is in `./code/hyphi/` and its tests are in `./code/tests/`.
 
-## Codebase
+| Module | Contents |
+|---|---|
+| `modeling` | graphs from phases or matrices (`windowing`), Forman-Ricci and Ollivier-Ricci curvature (`graph_curvatures`), entropy estimators (`entropies`), the Ricci-flow workflow (`ricci_flow_analysis`) |
+| `backends` | NumPy, GPU and reference kernels for Forman-Ricci curvature, and helpers for long series |
+| `preprocessing`, `meg`, `fnirs`, `fmri` | from MNE, HyPyP and nilearn objects to connectivity graphs |
+| `null_models`, `stats`, `benchmarks` | null models, permutation and mixed-effects tests, standard synchrony metrics |
+| `simulation` | small-world graphs, Kuramoto models and the two-brain noise simulator |
+| `viz`, `visualization` | figures |
+| `analyses`, `main` | the pipeline from connectivity to curvature entropy and its command line (`python -m hyphi.main`) |
+| `embeddings`, `spectral`, `communities_centrality`, `io_brainhack` | specialised analyses and loaders |
+| `configs`, `io` | project configuration and file loading |
 
-*Refer to the corresponding code/scripts written for the analysis/simulation/etc.*
-
-### `hyphi` Python package
-
-Python code (in the structure of a python package) is stored in `./code/hyphi/`
-
-To install the `hyphi` package, run the following code in the project root directory:
+To install the package from the project root:
 
 ```shell
 uv sync [--extra develop] [--extra notebook]
 ```
 
-Or use other package management tools (e.g., `conda`, `pip`, or `pixi`) to install the package in editable mode.
-
+`pip install -e .` works as well. Run the tests with `uv run --extra develop pytest code/tests`.
 
 ### Tutorials
 
-Interactive [marimo](https://marimo.io/) walkthroughs are in `../tutorials/` (run `make tutorial`); the rendered docs are under `../docs/tutorials/`.
+A [marimo](https://marimo.io/) notebook and two written tutorials are in `../tutorials/` (run `make tutorial` for the notebook); the pages of the documentation site are under `../docs/`.
 
 ### Configs
 
-Paths to data, parameter settings, etc. are stored in the config file: `./configs/config.toml`
+Paths to data and parameter settings are stored in the config file `./configs/config.toml`.
 
-Private config files (starting with `_`) that contain, e.g., passwords, and therefore should not be shared,
-or mirrored to a remote repository can be listed in: `./configs/_private_config.toml`
+Private config files (starting with `_`), which hold what should not be shared or mirrored to a remote repository, go next to it, for example `./configs/_private_config.toml`.
 
-Both public and private config files will be read out by the script in `./code/hyphi/configs.py`.
-Keep config toml files and the script in the places where they are.
-
-To use your configs in your `Python` scripts, do the following:
+Both are read by `./code/hyphi/configs.py`:
 
 ```python
 from hyphi.configs import config
@@ -55,17 +49,7 @@ config.paths.show()
 
 # get the path to data
 path_to_data: str = config.paths.DATA
-
-# Get parameter from config (example)
-weight_decay = config.params.weight_decay
-
-# Get private parameter from config (example)
-api_key = config.service_x.api_key
 ```
-
-*Fill the corresponding `*config.toml` files with your data.*
-
-For other programming languages, corresponding scripts must be implemented to use these `*config.toml` files in a similar way.
 
 ## COPYRIGHT/LICENSE
 

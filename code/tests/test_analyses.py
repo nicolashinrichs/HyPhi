@@ -3,7 +3,6 @@
 # %% Import
 import networkx as nx
 import numpy as np
-import pytest
 from hyphi.analyses import (
     build_sliding_window_graphs,
     prune_graph_by_weight,
@@ -20,9 +19,7 @@ pass
 
 
 def test_entropy_zero_variance(complete_graph_k5):
-    # For K_n every edge has the same curvature. The dither turns that constant distribution into a
-    # unit-width uniform, whose differential entropy is ~0, so the estimate reads as minimum (near
-    # zero) rather than the old exact 0.0 sentinel.
+    # Every edge of K_n has the same curvature. With the jitter its entropy is about 0.
     G_curv = compute_frc(complete_graph_k5, method="1d")
     entropy = entropy_kde_plugin(G_curv)
     assert np.isfinite(entropy)
@@ -38,7 +35,7 @@ def test_sliding_window_graphs(conn_matrix):
 
 
 class TestRemoveSelfLoopsCopy:
-    """Self-loop removal returns a new graph without mutating the input."""
+    """Self-loop removal returns a new graph and does not change the input."""
 
     def test_self_loops_dropped(self):
         G = nx.Graph()

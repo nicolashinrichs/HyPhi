@@ -1,15 +1,9 @@
 """
-Adapter from HyPyP / MNE preprocessed data to HyPhi phase arrays.
+From data preprocessed with HyPyP or MNE to phases and PLV graphs.
 
-HyPhi is complementary to HyPyP and MNE: those tools clean and band-limit the recordings, and
-this adapter turns their output into the input HyPhi's geometric pipeline expects. It takes a
-preprocessed, band-limited signal (an MNE ``Raw`` or ``Epochs``, a HyPyP-preprocessed object
-that exposes ``get_data``, or a plain array), extracts the instantaneous phase via the analytic
-signal, and returns a ``(n_channels, n_times)`` phase array that feeds
-``hyphi.modeling.windowing.sliding_window_plv``.
-
-Phase is only meaningful for a narrowband signal, so the input should already be filtered to a
-single band upstream by HyPyP or MNE; this adapter does not filter.
+Takes an MNE ``Raw`` or ``Epochs``, an object with ``get_data`` or an array, and computes the instantaneous
+phase from the analytic signal. Phase has a meaning for narrowband signals only, and this module does not
+filter, so the input must be limited to one frequency band.
 """
 
 # %% Import
@@ -43,7 +37,7 @@ _CHANNELS_TIME_NDIM = 2
 
 def _to_data_array(inst: Any, picks: Any = None) -> np.ndarray:
     """Resolve an MNE/HyPyP object or an array to a NumPy data array."""
-    if hasattr(inst, "get_data"):  # MNE Raw / Epochs, or a HyPyP wrapper exposing the same API
+    if hasattr(inst, "get_data"):  # MNE Raw or Epochs, or a HyPyP object
         data = inst.get_data(picks=picks) if picks is not None else inst.get_data()
         return np.asarray(data)
     return np.asarray(inst)
@@ -58,19 +52,15 @@ def epochs_to_phase(inst: Any, picks: Any = None) -> np.ndarray:
     """
     Extract the instantaneous phase of a band-limited signal as a ``(n_channels, n_times)`` array.
 
-    The input MUST already be band-limited to a single band upstream (by HyPyP/MNE): analytic-signal
-    phase is only meaningful for a narrowband signal, and this adapter does not filter. A wideband
-    input yields a meaningless phase (and spurious PLV downstream) with no error, so band-pass first.
+    The input must be limited to one frequency band. A wideband signal raises no error, but its phase has
+    no meaning.
 
     Parameters
     ----------
     inst : mne.Epochs, mne.io.Raw, object with ``get_data``, or np.ndarray
-        A preprocessed, band-limited signal. An epoched input (3D) has its phase computed PER EPOCH
-        (so the analytic signal is never Hilbert-transformed across an epoch join) and the per-epoch
-        phase concatenated along time. NOTE: the concatenation still leaves a phase DISCONTINUITY at
-        each join, so a sliding window placed across a join mixes two epochs. Use
-        ``epochs_to_plv_graphs`` (which windows within each epoch) rather than windowing this flat
-        array yourself when windows could straddle the epoch length.
+        A preprocessed, band-limited signal. For epochs (3D) the phase is computed per epoch and then
+        joined along time. A window across such a join mixes two epochs; ``epochs_to_plv_graphs`` keeps
+        its windows within the epochs.
     picks : optional
         Channel selection, forwarded to ``get_data`` for MNE/HyPyP objects; ignored for arrays.
 
@@ -93,14 +83,10 @@ def epochs_to_phase(inst: Any, picks: Any = None) -> np.ndarray:
 
 def epochs_to_plv_graphs(inst: Any, win_size: int, win_stride: int, picks: Any = None) -> list[nx.Graph]:
     """
-    Run the full adapter path: preprocessed signal to a series of sliding-window PLV graphs.
+    Compute sliding-window PLV graphs from a preprocessed signal.
 
-    This is the one-call plug-and-play path for users who want "preprocessed data to HyPhi
-    graphs" without handling the phase array themselves. For an epoched (3D) input the sliding
-    window runs WITHIN each epoch and the per-epoch graph series are concatenated, so no PLV
-    window ever straddles an epoch join (which would mix two epochs across a phase discontinuity
-    and bias connectivity). The input must already be band-limited upstream (see
-    ``epochs_to_phase``).
+    For epochs (3D) the windows lie within each epoch, and the graphs of all epochs form one series. The
+    input must be limited to one frequency band (see ``epochs_to_phase``).
 
     Parameters
     ----------
@@ -122,10 +108,7 @@ def epochs_to_plv_graphs(inst: Any, win_size: int, win_stride: int, picks: Any =
     data = _to_data_array(inst, picks=picks)
     if data.ndim == 1:
         data = data[np.newaxis, :]
-    # The adapter feeds (channels, time) data to sliding_window_plv (time on the last axis, its
-    # default). A window/epoch with more channels than time samples yields a degenerate PLV (a few
-    # phase samples cannot estimate locking across many channels), so reject it loudly rather than
-    # return an unreliable graph.
+    # With more channels than samples in a window the PLV is not reliable.
     if data.ndim >= _CHANNELS_TIME_NDIM and data.shape[-2] > data.shape[-1]:
         msg = (
             f"more channels ({data.shape[-2]}) than time samples ({data.shape[-1]}) per epoch/window; "

@@ -1,17 +1,10 @@
 """
-Tests for the accelerator backends (hyphi.backends).
+Tests for the curvature backends (hyphi.backends).
 
-Three kinds of check, mirroring the project testing philosophy:
-
-- known-answer: the unweighted 1d Forman curvature has a closed form
-  ``F(u, v) = 4 - deg(u) - deg(v)`` (star and complete graphs), asserted
-  independently of the reference library;
-- parity: every available backend agrees with the GraphRicciCurvature reference,
-  at float64 tolerance for the float64 backends and float32 tolerance for the
-  Metal/MLX backend;
-- contract: registry resolution, capability probes that never raise, graph_io
-  round-trip, degenerate (empty) input, and transparent fallback for a method a
-  backend does not implement.
+- Known values: on an unweighted graph 1d Forman curvature is ``F(u, v) = 4 - deg(u) - deg(v)``.
+- Every available backend agrees with GraphRicciCurvature, in float64 or, for Metal, in float32.
+- Selection of a backend, graphs without edges, self-loops, labels, and methods that a backend does not
+  have.
 """
 
 from __future__ import annotations
@@ -33,7 +26,7 @@ def _weighted_ws(n=120, k=6, p=0.3, seed=0):
     return g
 
 
-# --- known-answer (independent of the reference library) ---------------------
+# --- known values ------------------------------------------------------------
 
 
 def test_known_answer_star_unweighted():
@@ -50,7 +43,7 @@ def test_known_answer_complete_unweighted():
     assert np.allclose(curv, 4 - 4 - 4)
 
 
-# --- parity vs the GraphRicciCurvature reference -----------------------------
+# --- agreement with GraphRicciCurvature --------------------------------------
 
 
 @pytest.mark.parametrize("method", ["1d", "augmented"])
@@ -75,9 +68,7 @@ def test_mlx_parity_with_reference_float32():
     g = _weighted_ws()
     ref = backends.forman_curvature(g, "1d", backend="networkx")
     got = backends.forman_curvature(g, "1d", backend="mlx")
-    # float32 GPU path: combined absolute + relative tolerance (a pure relative
-    # bound blows up at curvature zero-crossings; a pure absolute bound is too
-    # loose for large-magnitude curvature).
+    # float32: an absolute and a relative tolerance, because curvatures can be near 0 or large
     assert np.all(np.abs(got - ref) <= 1e-3 + 1e-5 * np.abs(ref))
 
 
@@ -90,7 +81,7 @@ def test_cupy_parity_when_available():
     assert np.max(np.abs(got - ref)) < 1e-10
 
 
-# --- contract ----------------------------------------------------------------
+# --- selection and input -----------------------------------------------------
 
 
 def test_registry_and_default():
@@ -105,7 +96,7 @@ def test_auto_selects_available_backend():
 
 
 def test_unknown_backend_raises():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Unknown backend"):
         backends.get_backend("does-not-exist")
 
 
@@ -133,7 +124,7 @@ def test_empty_graph_returns_empty():
 
 
 def test_method_fallback_is_transparent():
-    # MLX implements 1d only; augmented must fall back to a CPU backend and match
+    # MLX has 1d only; the NumPy backend computes the augmented curvature
     if "mlx" not in backends.available_backends():
         pytest.skip("MLX/Metal backend not available on this machine")
     g = _weighted_ws()
@@ -157,8 +148,7 @@ def test_series_and_annotate():
     [(True, False, "cupy"), (False, True, "mlx"), (False, False, "numpy")],
 )
 def test_recommend_returns_a_real_registry_key(cuda, metal, expected):
-    # regression: recommend_backend must return a name get_backend can resolve,
-    # not a device label. Previously it returned 'cuda' while the key is 'cupy'.
+    # the recommended name must be one that get_backend knows ('cupy', not 'cuda')
     caps = Capabilities(system="Linux", machine="x86_64", cpu_count=8, cuda=cuda, metal=metal, apple_silicon=False)
     name = recommend_backend(caps)
     assert name == expected
@@ -166,8 +156,7 @@ def test_recommend_returns_a_real_registry_key(cuda, metal, expected):
 
 
 def test_self_loop_graph_does_not_crash_and_drops_loops():
-    # regression: shipped PLV/CCORR graphs carry a self-loop per node; the
-    # backend must not crash and must compute on the simple graph.
+    # PLV and CCORR graphs have a self-loop per node, which the backends leave out
     g = _weighted_ws(n=40, seed=7)
     for n in g.nodes():
         g.add_edge(n, n, weight=1.0)  # add a self-loop on every node
@@ -180,7 +169,7 @@ def test_self_loop_graph_does_not_crash_and_drops_loops():
     assert len(got) == simple.number_of_edges()
     assert np.max(np.abs(got - ref)) < 1e-10
 
-    # annotate must not crash, must drop self-loops, and annotate every edge
+    # the annotated copy has no self-loops and a curvature on every edge
     annotated = backends.forman_curvature(g, "1d", backend="numpy", annotate=True)
     assert nx.number_of_selfloops(annotated) == 0
     assert annotated.number_of_edges() == simple.number_of_edges()
@@ -189,8 +178,7 @@ def test_self_loop_graph_does_not_crash_and_drops_loops():
 
 @pytest.mark.parametrize("bad", [0.0, -0.5])
 def test_non_positive_weight_raises(bad):
-    # 1/sqrt(w) is inf at 0 and nan for negative; fail loudly instead of
-    # letting non-finite curvature leak into the entropy.
+    # 1 / sqrt(w) is infinite at 0 and NaN below it
     g = nx.path_graph(4)
     for u, v in g.edges():
         g[u][v]["weight"] = 1.0
@@ -210,8 +198,7 @@ def test_directed_graph_is_undirected_first():
 
 
 def test_string_labeled_nodes_map_correctly():
-    # the backend tolerates string labels (the legacy compute_frc crashes on them);
-    # curvature must map to the right edges via the SoA index, not iteration order.
+    # string labels: every curvature must land on its edge
     g = nx.Graph()
     for u, v, w in [("a", "b", 0.5), ("b", "c", 0.8), ("a", "c", 0.3), ("c", "d", 0.9)]:
         g.add_edge(u, v, weight=w)
@@ -221,8 +208,7 @@ def test_string_labeled_nodes_map_correctly():
 
 
 def test_non_unit_node_weights_raise():
-    # the kernels assume unit node weights; a non-unit node weight would silently
-    # change the curvature versus compute_frc, so it must be rejected loudly.
+    # the backends assume unit node weights
     g = _weighted_ws(n=20, seed=3)
     first = next(iter(g.nodes()))
     g.nodes[first]["weight"] = 2.0
@@ -256,9 +242,8 @@ def test_map_curvature_series_parallel_matches_serial():
 
 
 def test_gpu_backend_series_does_not_deadlock():
-    """A GPU backend requested with n_procs > 1 must NOT enter the process pool: GPU workers inherit a
-    broken device context and deadlock (~35% of the time with Metal). It is resolved in the parent and
-    run serially. Repeated to catch the intermittent regression (a hang here is a CI timeout)."""
+    """A GPU backend runs in one process also with n_procs > 1, because its workers could hang (about 35%
+    of the runs with Metal). Hence the repetitions."""
     if "mlx" not in backends.available_backends():
         pytest.skip("mlx (Metal) backend not available")
     from hyphi.backends.hpc import map_curvature_series
@@ -274,8 +259,7 @@ def test_gpu_backend_series_does_not_deadlock():
 
 @pytest.mark.parametrize("bad", [float("nan"), float("inf")])
 def test_non_finite_weight_raises(bad):
-    # A zero-variance PLV/CCORR window yields a NaN correlation; nan/inf both slip past a naive
-    # `w <= 0` guard, so reject them explicitly rather than leaking non-finite curvature.
+    # a window without variance gives a NaN correlation, and `w <= 0` is False for NaN and inf
     g = nx.path_graph(4)
     for u, v in g.edges():
         g[u][v]["weight"] = 1.0

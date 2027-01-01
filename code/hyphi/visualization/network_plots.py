@@ -1,10 +1,11 @@
 """
-Network plotting utilities for HyPhi.
+Plots of inter-brain graphs and their Forman-Ricci curvature, in several layouts.
 
-Complements ``curvature_visualization.py`` with lightweight, layout-aware
-plotting helpers for ad-hoc inspection of inter-brain graphs and their
-Forman-Ricci curvature values.  Every function returns a ``matplotlib``
-figure so downstream code can further customize or save it.
+Every function returns a Matplotlib figure.
+
+The curvature plots here colour the edges from the smallest value of the graph (red) to the
+largest (blue), a scale that is not centred on 0. :mod:`hyphi.viz` holds the newer figures, whose
+scale is symmetric about 0.
 
 Origins: adapted from the ``network_checks_v2`` exploration notebook used
 during Brainhack 2026.
@@ -184,7 +185,7 @@ def plot_curvature_network(
     seed : int
         Seed for stochastic layouts.
     cmap : matplotlib.colors.Colormap, optional
-        Defaults to ``plt.cm.coolwarm``.
+        Defaults to ``coolwarm_r``: the smallest value red, the largest blue.
 
     Returns
     -------
@@ -197,7 +198,7 @@ def plot_curvature_network(
         If the graph has no edges to color.
 
     """
-    cmap = cmap if cmap is not None else plt.cm.coolwarm  # ty: ignore[unresolved-attribute] (coolwarm is a real colormap; plt.cm members are dynamic)
+    cmap = cmap if cmap is not None else plt.get_cmap("coolwarm_r")
     pos = _get_layout_positions(G, layout=layout, seed=seed)
 
     edge_curvs = [data[curvature_attr] for _, _, data in G.edges(data=True)]
@@ -242,14 +243,8 @@ def plot_curvature_network_layouts(
     cmap=None,
     suptitle: str | None = "Curvature-coloured network in multiple layouts",
 ) -> Figure:
-    """
-    Side-by-side curvature-colored views of the same graph across multiple layouts.
-
-    Useful for quickly checking whether high-curvature edges localize
-    structurally (i.e., the same edges stand out regardless of layout).
-
-    """
-    cmap = cmap if cmap is not None else plt.cm.coolwarm  # ty: ignore[unresolved-attribute] (coolwarm is a real colormap; plt.cm members are dynamic)
+    """Draw the same graph, coloured by curvature, in several layouts side by side."""
+    cmap = cmap if cmap is not None else plt.get_cmap("coolwarm_r")
 
     edge_curvs = [data[curvature_attr] for _, _, data in G.edges(data=True)]
     if len(edge_curvs) == 0:

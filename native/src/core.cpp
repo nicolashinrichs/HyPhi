@@ -1,29 +1,8 @@
-// HyPhi native curvature core (1d Forman-Ricci) -- CPU reference and dispatcher.
+// 1d Forman-Ricci curvature: CPU entry and device dispatcher (formula in forman.hpp).
 //
-// compute_forman_1d_cpu is the double-precision parity oracle for the native path.
-// It reproduces the validated closed form (header forman.hpp) exactly:
-//
-//     inv_sqrt[k] = 1 / sqrt(we[k])
-//     S[v]        = sum of inv_sqrt[k] over edges k incident to node v
-//     curv[k]     = 4 - sqrt(we[k]) * (S[ei[k]] + S[ej[k]])
-//
-// matching GraphRicciCurvature.FormanRicci(method="1d") to 1e-13 in float64.
-//
-// PRECISION REGIME: CPU computes in double (float64) -> exact parity with the
-// reference. The CUDA path is also float64 (exact); the Metal path is float32
-// (~1e-6 relative). See NATIVE_BACKEND_DESIGN.md.
-//
-// DETERMINISM NOTE: the scatter-add over S is computed in a fixed edge order
-// (0..n_edges-1) in double precision, so the CPU result is bit-for-bit
-// deterministic across runs. The CUDA path uses atomicAdd, whose floating-point
-// summation order is not fixed; double-precision atomicAdd keeps the result within
-// rounding of this reference (the parity gate is 1e-10, far above that noise).
-//
-// CONVENTIONS (C++ Core Guidelines): no owning raw pointers held across scopes,
-// RAII (std::vector) for the S accumulator, bounds-checkable indexing. The raw
-// (const T*, int) signatures exist only to match the accelerator entries compiled
-// by nvcc / clang; the nanobind binding layer validates lengths and dtypes before
-// any pointer reaches here.
+// The sum over the edges runs in a fixed order, so the CPU result is the same in every
+// run. The raw pointer arguments match the accelerator entries; the nanobind layer
+// checks lengths and types.
 
 #include "forman.hpp"
 
@@ -37,15 +16,14 @@ namespace hyphi_native {
 void compute_forman_1d_cpu(int n_nodes, const std::int32_t* ei, const std::int32_t* ej,
                            const double* we, int n_edges, double* out) {
     if (n_edges == 0) {
-        return;  // nothing to accumulate or write; empty graph is well defined
+        return;  // a graph without edges
     }
     if (n_nodes <= 0) {
         throw std::runtime_error(
             "compute_forman_1d_cpu: n_nodes must be positive when n_edges > 0");
     }
 
-    // Per-node S[v] = sum of 1/sqrt(we) over incident edges (scatter-add over both
-    // endpoints). Zero-initialized; std::vector owns the storage (RAII).
+    // S[v] = sum of 1/sqrt(we) over the edges at node v.
     std::vector<double> s(static_cast<std::size_t>(n_nodes), 0.0);
     std::vector<double> inv_sqrt(static_cast<std::size_t>(n_edges), 0.0);
 

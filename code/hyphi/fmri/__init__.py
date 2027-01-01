@@ -1,11 +1,8 @@
 """
-fMRI hyperscanning support: NIfTI parcellation and ROI connectivity.
+fMRI hyperscanning: parcellation of NIfTI images and ROI connectivity.
 
-This subpackage turns a preprocessed functional NIfTI into the ``(windows, ROIs, ROIs)``
-connectivity tensor that HyPhi's graph pipeline consumes. Parcellation (NIfTI reading, masking,
-standard atlases) is delegated to nilearn, an optional dependency imported lazily inside
-``parcellate``; the correlation and partial-correlation connectivity use only NumPy. Importing
-this subpackage (and ``import hyphi``) does not require nilearn; it is needed only to parcellate.
+nilearn reads, masks and parcellates the preprocessed image. HyPhi computes the connectivity of shape
+``(windows, ROIs, ROIs)``. nilearn is optional and is imported when ``parcellate`` is called.
 """
 
 # %% Imports

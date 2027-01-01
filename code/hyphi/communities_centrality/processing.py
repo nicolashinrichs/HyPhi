@@ -1,21 +1,11 @@
 """
-Per-graph community detection and centrality, with batch processing helpers.
+Communities and centrality of graphs, one by one or for a folder.
 
-The reusable bit is :func:`find_centrality`: pass a pickle path, get back the
-adjacency matrix, the NetworkX graph, and a per-node DataFrame with Louvain
-community assignment plus degree and betweenness centrality.
-
-The :func:`process_folder` helper applies that to every ``*.pkl`` in a folder
-and writes ``<prefix>_processed_{graph.pkl, matrix.npy, stats.csv}`` triples
-to an output folder.
-
-The :func:`plot_processed_graph` helper renders a node-community / centrality-
-sized plot for a single processed result.
-
-Importing this module has no side effects: previous versions ran the batch
-loop and rendered a plot at import time, which broke ``import hyphi``.  Use
-``python -m hyphi.communities_centrality.processing`` from the repo root or
-call the helpers directly from your own script / notebook.
+:func:`find_centrality` reads a graph pickle and returns the adjacency matrix, the graph, and a table with
+the Louvain community and the degree and betweenness centrality of every node. :func:`process_folder` does
+this for every ``*.pkl`` of a folder and writes ``<prefix>_processed_{graph.pkl, matrix.npy, stats.csv}``.
+:func:`plot_processed_graph` draws one result. The module can be run with
+``python -m hyphi.communities_centrality.processing`` from the root of the repository.
 
 Author: Nicolás Hinrichs
 Years: 2024

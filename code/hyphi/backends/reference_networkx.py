@@ -1,12 +1,7 @@
 """
-Reference NetworkX backend: the parity oracle and the safe default.
+Reference backend: ``GraphRicciCurvature.FormanRicci``.
 
-This wraps the existing ``GraphRicciCurvature.FormanRicci`` path that the rest
-of HyPhi already uses (via :func:`hyphi.modeling.graph_curvatures.compute_frc`).
-It is the slowest backend, but it is the ground truth: every accelerated backend
-is validated against the numbers this one produces, and the dispatcher falls
-back to it for any ``(method, backend)`` combination an accelerator does not
-implement.
+The slowest backend. The tests compare the others with it.
 """
 
 from __future__ import annotations
@@ -26,7 +21,7 @@ __all__ = ["NetworkxBackend"]
 
 
 class NetworkxBackend(CurvatureBackend):
-    """Ground-truth backend delegating to ``GraphRicciCurvature`` (float64)."""
+    """Backend that calls ``GraphRicciCurvature`` (float64)."""
 
     name = "networkx"
     device_kind = "cpu"

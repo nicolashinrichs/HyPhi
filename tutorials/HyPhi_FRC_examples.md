@@ -7,7 +7,7 @@ Most examples build on the previous ones and together illustrate a typical workf
 
 Below, we demonstrate how to generate unweighted and weighted small world networks. We show example code for both the single network case and the "time varying" case in which the rewiring probability is varied.
 
-All functions utilized in this example are defined in `GraphSimulations.py`.
+All functions utilized in this example are defined in `hyphi/simulation/graph_simulations.py`.
 
 ```python
 import networkx as nx
@@ -30,7 +30,7 @@ G = nx.watts_strogatz_graph(n, k, p, seed=seed_val)
 
 # Generate a single weighted small world network
 # Gw is a networkx graph
-Gw = gen_weighted_sw(n, k, p, epsilon, seed=seed_val)
+Gw = gen_weighted_sw(n, k, p, epsilon, seed_val=seed_val)
 
 # Parameters for "time varying" small world networks
 minpow = -4  # Exponent for lower bound of rewiring probability
@@ -52,7 +52,7 @@ ptw, Gtw = gen_tv_weighted_sw(n, k, epsilon, trez, minpow, maxpow, seed_val)
 
 ### Computing Graph Curvatures
 
-Below, we demonstrate the method for computing the edge Forman-Ricci curvatures of single networks and arrays of networks. The Ollivier-Ricci curvature case is more complicated and will be reserved for a separate tutorial.
+Below, we demonstrate the method for computing the edge Forman-Ricci curvatures of single networks and arrays of networks. Ollivier-Ricci curvature is computed the same way with `compute_orc` and `compute_orc_vec`, which write the edge attribute `ricciCurvature`; their docstrings describe the settings.
 
 All functions utilized in this example are defined in `graph_curvatures.py`.
 
@@ -83,7 +83,7 @@ curvatures_t = extract_curvatures_vec(FRCt, curvature="formanCurvature")
 
 We can compute nonparametric estimates of the graph curvature densities from the array of edge curvature values. This functionality is based heavily on the KDEpy package.
 
-The KDE classes (`TreeKDE`, `FFTKDE`, `NaiveKDE`) come from the third-party `KDEpy` package; `hyphi.modeling.density_estimation` re-exports them via :func:`fit_kde` / :func:`select_kde`.
+The KDE classes (`TreeKDE`, `FFTKDE`, `NaiveKDE`) come from the third-party `KDEpy` package; `hyphi.modeling.density_estimation` wraps them in `fit_kde` and `select_kde`.
 
 ```python
 from KDEpy import TreeKDE
@@ -104,7 +104,7 @@ fvals = f.evaluate(curvatures)
 
 ### Computing Entropies and Quantiles of Graph Curvature Distributions
 
-We can compute entropies and quantiles of the graph curvature distributions. There are many methods available for computing the entropy, of which the most robust is the Kozachenko-Leonenko nearest neighbor estimator.
+We can compute entropies and quantiles of the graph curvature distributions. There are many methods available for computing the entropy; the default is the Kozachenko-Leonenko nearest neighbor estimator.
 
 All functions utilized in this example are defined in `entropies.py`.
 
@@ -122,9 +122,10 @@ H = entropy_kozachenko(FRC, curvature="formanCurvature", k=nn_val)
 # Get the Kozachenko-Leonenko estimate of the entropy of the Forman-Ricci curvatures
 # Array of multiple networks
 # We first need to create a lambda function for the estimator we want to use
-# vec_entropy is really just a parallelized wrapper around an estimator instance
+# vec_entropy applies the estimator to each network in turn
+# (in parallel with parallel=True, which needs the "parallel" extra)
 hKL = lambda X: entropy_kozachenko(X, curvature="formanCurvature", k=nn_val)
-# Now we pass this lambda function to a parallelized entropy function
+# Now we pass this function to vec_entropy
 Ht = vec_entropy(FRCt, hKL)
 
 # We can also get quantiles of the curvature distribution
