@@ -1,11 +1,9 @@
 """
-Vectorized NumPy backend (CPU, float64): the reference-equivalent fast path.
+NumPy backend (CPU, float64), the default.
 
-This is the closed-form 1d Forman kernel from :mod:`hyphi.backends.base` plus a
-sparse-matrix ``augmented`` kernel, all in pure NumPy/SciPy. It returns the same
-numbers as the ``GraphRicciCurvature`` reference loop to floating-point
-tolerance (parity tests assert ``< 1e-10``), while replacing the per-edge
-Python adjacency-dict traversal with a handful of array operations.
+Computes the closed form of 1d Forman-Ricci curvature (:mod:`hyphi.backends.base`) and
+augmented Forman-Ricci curvature with sparse matrices. The tests compare both with
+``GraphRicciCurvature`` (differences below ``1e-10``).
 """
 
 from __future__ import annotations

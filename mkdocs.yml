@@ -17,20 +17,31 @@ nav:
       - Forman-Ricci examples: tutorials/frc-examples.md
       - Pseudo-pairs under a shared input: tutorials/pseudo-pairs.md
   - Guides:
+      - Choosing a curvature: choosing-a-curvature.md
       - Ricci-Flow analysis: ricci-flow.md
       - Acceleration: acceleration.md
       - Gain invariance: gain-invariance.md
+      - Geometry and information: geometry-and-information.md
+      - Benchmarks: benchmarks.md
+      - Verification: verification.md
   - API:
       - hyphi.analyses: api/analyses.md
+      - hyphi.backends: api/backends.md
       - hyphi.benchmarks: api/benchmarks.md
+      - hyphi.embeddings: api/embeddings.md
+      - hyphi.fmri: api/fmri.md
+      - hyphi.fnirs: api/fnirs.md
       - hyphi.io: api/io.md
       - hyphi.io_brainhack: api/io_brainhack.md
+      - hyphi.meg: api/meg.md
       - hyphi.modeling: api/modeling.md
       - hyphi.null_models: api/null_models.md
+      - hyphi.preprocessing: api/preprocessing.md
       - hyphi.simulation: api/simulation.md
       - hyphi.spectral: api/spectral.md
       - hyphi.stats: api/stats.md
       - hyphi.visualization: api/visualization.md
+      - hyphi.viz: api/viz.md
   - Contributing: contributing.md
 
 plugins:
@@ -51,4 +62,10 @@ markdown_extensions:
   - toc:
       permalink: true
   - pymdownx.highlight
-  - pymdownx.superfences
+  - pymdownx.superfences:
+      custom_fences: # the flowchart on the front page
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.snippets: # the --8<-- includes in docs/contributing.md and docs/tutorials/frc-examples.md
+      check_paths: true

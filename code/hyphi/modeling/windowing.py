@@ -1,14 +1,9 @@
 """
-Centralized sliding-window Phase Locking Value (PLV) graph construction.
+Phase-locking values (PLV) and PLV graphs over sliding windows.
 
-This is the canonical PLV implementation for HyPhi: ``compute_plv_pair`` for a single
-channel pair and ``compute_plv_matrix`` for the full connectivity matrix. The JAX variant
-``get_plv_matrix`` in :mod:`hyphi.simulation.kuramoto_simulations` is numerically equivalent
-but exists only for Kuramoto-simulated phases (the simulation package and the
-simulate-missing-phases step of ``modeling.ricci_flow_analysis``); everything else uses this
-module. The two agree to float32 tolerance (pinned by ``test_jax_plv_matches_numpy``).
-
-Extracted from the original KuramotoSimulations.py and connectome exploration code.
+``compute_plv_pair`` takes two phase series and ``compute_plv_matrix`` all channels.
+``get_plv_matrix`` in :mod:`hyphi.simulation.kuramoto_simulations` computes the same with JAX for simulated
+phases; the two agree to float32 precision (``test_jax_plv_matches_numpy``).
 """
 
 # %% Import
@@ -32,8 +27,7 @@ def compute_plv_pair(phases_i: np.ndarray, phases_j: np.ndarray) -> float:
     """
     Phase-locking value (PLV) between two phase time series.
 
-    ``PLV = |mean_t exp(i * (phi_i - phi_j))|``. This is the single-pair form of
-    :func:`compute_plv_matrix`; the two agree numerically.
+    ``PLV = |mean_t exp(i * (phi_i - phi_j))|``, as in :func:`compute_plv_matrix`.
 
     Parameters
     ----------
@@ -96,9 +90,7 @@ def sliding_window_plv(phases, win_size, win_stride, samples_axis=-1):
         Stride between consecutive windows.
     samples_axis : int, default=-1
         Which axis is the time/samples axis. The default (``-1``) treats ``phases`` as
-        ``(N, T)``; pass ``samples_axis=0`` for ``(T, N)`` input. The orientation is taken from
-        this argument rather than guessed from the shape, so windows with more channels than time
-        samples are no longer silently transposed.
+        ``(N, T)``; pass ``samples_axis=0`` for ``(T, N)`` input.
 
     Returns
     -------
@@ -106,10 +98,15 @@ def sliding_window_plv(phases, win_size, win_stride, samples_axis=-1):
         List of weighted NetworkX graphs, one per window, without self-loops.
 
     """
+    phases = np.asarray(phases)
     if phases.ndim != _NDIM_2D:
         raise ValueError(f"phases must be 2-D, got shape {phases.shape}")
+    if win_size < 1:
+        raise ValueError(f"win_size must be at least 1, got {win_size}.")
+    if win_stride < 1:
+        raise ValueError(f"win_stride must be at least 1, got {win_stride}.")
 
-    # Normalise to (N, T) using the declared samples axis (no shape-based guessing).
+    # To (N, T).
     phases = np.moveaxis(phases, samples_axis, -1)
 
     _N, T = phases.shape
@@ -136,7 +133,19 @@ def build_graphs_from_matrices(matrices):
     list[nx.Graph]
         List of weighted NetworkX graphs, without self-loops (the diagonal is ignored).
 
+    Notes
+    -----
+    The entries are used as they are, sign included. Where a matrix is not symmetric, the entry below
+    the diagonal gives the weight of the pair, and the entry above it only where the one below is zero.
+    :func:`hyphi.analyses.build_sliding_window_graphs` takes the absolute value, keeps a non-zero
+    diagonal as self-loops and also accepts one 2-D matrix.
+
     """
+    if isinstance(matrices, np.ndarray) and matrices.ndim == _NDIM_2D:
+        raise ValueError(
+            f"expected a sequence of 2-D matrices, got one array of shape {matrices.shape}; "
+            "pass [matrix] for a single window."
+        )
     return [_graph_from_matrix(mat) for mat in matrices]
 
 

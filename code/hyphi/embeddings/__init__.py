@@ -1,12 +1,8 @@
 """
-Hyperbolic embeddings for simulated hyperscanning data.
+Hyperbolic embedding of simulated signals.
 
-A signal-level, upstream complement to HyPhi's graph-level geometry: where the graph pipeline
-measures Ollivier-Ricci curvature on connectivity matrices, this embeds the signal itself into a
-negatively curved Poincare ball, the geometry that scalp and inter-brain EEG embeddings are
-reported to occupy (HEEGNet, Li et al. 2026). It provides the Poincare-ball geometry utilities
-and a lightweight hyperbolic embedding for simulated data, using only NumPy and scikit-learn (both
-already core dependencies), so the subpackage is eager-imported and ``hyphi.embeddings`` is reachable.
+Embeds the channels of a signal into the Poincare ball, the geometry that Li et al. (2026, HEEGNet) report
+for scalp and inter-brain EEG embeddings. Uses NumPy and scikit-learn.
 """
 
 # %% Imports

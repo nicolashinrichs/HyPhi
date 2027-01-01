@@ -1,14 +1,9 @@
 """
 Connectivity for MEG.
 
-MEG records fast oscillations, so the phase-locking-value path used for EEG transfers directly:
-use the shared adapter (:func:`hyphi.preprocessing.epochs_to_plv_graphs`) to go from a
-band-limited MEG recording to PLV graphs. MEG sensors are also prone to field spread (volume
-conduction), so this module additionally provides the weighted phase-lag index (wPLI), which is
-insensitive to zero-lag (instantaneous, field-spread) coupling.
-
-Both ``meg_to_plv_graphs`` and ``windowed_wpli`` produce inputs to HyPhi's graph pipeline: the
-first returns graphs directly; the second returns a ``(windows, nodes, nodes)`` tensor for
+:func:`meg_to_plv_graphs` gives phase-locking values, as for EEG. MEG sensors pick up the same source at
+zero lag (field spread), so :func:`windowed_wpli` adds the weighted phase-lag index (wPLI), which ignores
+zero-lag coupling. The first returns graphs, the second an array of shape ``(windows, nodes, nodes)`` for
 :func:`hyphi.analyses.build_sliding_window_graphs`.
 """
 
@@ -41,7 +36,7 @@ def meg_to_plv_graphs(inst: Any, win_size: int, win_stride: int, picks: Any = No
     """
     Sensor-space PLV graph series from a band-limited MEG recording.
 
-    Thin wrapper over the shared phase adapter, so MEG uses the same phase-to-PLV path as EEG.
+    Calls :func:`hyphi.preprocessing.epochs_to_plv_graphs`.
 
     Parameters
     ----------
@@ -104,8 +99,7 @@ def windowed_wpli(signal: np.ndarray, win_size: int, win_stride: int) -> np.ndar
     analytic = hilbert(arr, axis=-1)
     mats = []
     for start in range(0, n_times - win_size + 1, win_stride):
-        # A constant (dead/saturated) sensor has no phase; its constant factor cancels in the wPLI
-        # ratio, producing SPURIOUS (not zero) connectivity, so reject it loudly (zero peak-to-peak).
+        # A constant (dead or saturated) sensor has no phase, but its wPLI would not be zero.
         real_window = arr[:, start : start + win_size]
         flat = np.flatnonzero(np.ptp(real_window, axis=1) == 0)
         if flat.size:
@@ -119,9 +113,7 @@ def windowed_wpli(signal: np.ndarray, win_size: int, win_stride: int) -> np.ndar
         numerator = np.abs(np.mean(cross_imag, axis=-1))
         denominator = np.mean(np.abs(cross_imag), axis=-1)
         wpli = np.divide(numerator, denominator, out=np.zeros_like(numerator), where=denominator > 0)
-        # The input is checked finite above, but the cross-spectrum product squares the magnitude, so a
-        # finite-but-extreme amplitude can overflow float64 to inf -> NaN here (and the divide guard does
-        # not clean a NaN numerator). Reject loudly rather than emit a silent NaN that zeroes out downstream.
+        # Extreme amplitudes can overflow in the cross-spectrum.
         if not np.isfinite(wpli).all():
             msg = (
                 f"windowed_wpli: non-finite wPLI in the window starting at sample {start}; the cross-spectrum "

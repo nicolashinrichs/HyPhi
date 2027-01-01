@@ -1,22 +1,13 @@
 """
-Brainhack I/O helpers for loading adjacency matrices.
+Load adjacency matrices from graph pickles.
 
-This module bundles loaders for the two graph-pickle datasets used by the
-GDD / Forman-Ricci transformation pipeline (:mod:`hyphi.modeling.GDD_FRc_helpers`):
+For the two datasets used by :mod:`hyphi.modeling.GDD_FRc_helpers`:
 
-- the per-window Kuramoto connectomes shipped in ``data/connectome/``
-- the per-dyad prebase graphs (external — see ``data/README.md`` for download
-  instructions; these pickles are not committed to the repo)
+- the Kuramoto connectomes shipped in ``data/connectome/``
+- the prebase graphs of each dyad, which are not in the repository (see ``data/README.md``)
 
-Each loader returns plain NumPy adjacency matrices keyed by integer index, so
-downstream code (``hyphi.modeling.GDD_FRc_helpers``) can build NetworkX graphs
-and compute curvatures without re-implementing the unpickling logic.
-
-The shared back-compat unpickler (``hyphi._compat.load_compat_pickle``) lets us
-read graph pickles produced under older NetworkX or NumPy versions even when the
-importing environment ships a different version, by stubbing out the legacy
-``Graph`` / ``*View`` classes referenced inside the pickle stream (and remapping
-the ``numpy._core`` namespace) and reading the ``_adj`` dict directly.
+Each loader returns NumPy adjacency matrices keyed by index. Pickles written with an older NetworkX or
+NumPy are read with ``hyphi._compat.load_compat_pickle``.
 """
 
 from __future__ import annotations
@@ -191,7 +182,7 @@ def build_kuramoto_paths(
     missing = [idx for idx, path in paths.items() if not path.exists()]
     if missing:
         missing_str = ", ".join(str(idx) for idx in missing)
-        raise FileNotFoundError(f"Missing Kuramoto pickle file(s) for index/indices: {missing_str}")
+        raise FileNotFoundError(f"Missing Kuramoto pickle file(s) in {Path(base_dir)}; index/indices: {missing_str}")
 
     return paths
 
@@ -265,7 +256,7 @@ def build_prebase_paths(
     missing = [idx for idx, path in paths.items() if not path.exists()]
     if missing:
         missing_str = ", ".join(f"{idx:02d}" for idx in missing)
-        raise FileNotFoundError(f"Missing prebase pickle file(s) for index/indices: {missing_str}")
+        raise FileNotFoundError(f"Missing prebase pickle file(s) in {Path(base_dir)}; index/indices: {missing_str}")
 
     return paths
 

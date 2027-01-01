@@ -1,14 +1,9 @@
 """
-fMRI input: parcellate a preprocessed NIfTI into ROI time series.
+fMRI input: from a preprocessed NIfTI image to ROI time series.
 
-HyPhi assumes fMRIPrep-style preprocessed input and delegates the heavy lifting (NIfTI reading,
-masking, parcellation with standard atlases) to nilearn, which it orchestrates rather than
-reimplements. The result is an ``(n_rois, n_times)`` ROI time series that feeds the windowed
-connectivity in :mod:`hyphi.fmri.connectivity`.
-
-nilearn is an optional dependency: it is imported lazily inside :func:`parcellate`, so importing
-this module does not require it. Install the extra (``pip install 'hyphi[fmri]'``) to use the
-parcellation path.
+HyPhi expects preprocessed images (fMRIPrep or similar) and lets nilearn read, mask and parcellate them.
+The ROI time series of shape ``(n_rois, n_times)`` go to :mod:`hyphi.fmri.connectivity`. nilearn is an
+optional dependency (``pip install 'hyphi[fmri]'``).
 """
 
 # %% Import
@@ -49,8 +44,7 @@ def parcellate(func_img: Any, atlas_img: Any, confounds: Any = None, **masker_kw
     Returns
     -------
     np.ndarray
-        ROI time series of shape ``(n_rois, n_times)``, the orientation HyPhi's connectivity
-        functions expect.
+        ROI time series of shape ``(n_rois, n_times)``.
 
     Raises
     ------
@@ -65,7 +59,7 @@ def parcellate(func_img: Any, atlas_img: Any, confounds: Any = None, **masker_kw
         raise ImportError(msg) from exc
 
     masker = NiftiLabelsMasker(labels_img=atlas_img, **masker_kwargs)
-    # nilearn returns (n_times, n_rois); HyPhi connectivity wants (n_rois, n_times).
+    # nilearn returns (n_times, n_rois)
     roi_time_by_roi = masker.fit_transform(func_img, confounds=confounds)
     return np.asarray(roi_time_by_roi).T
 

@@ -1,49 +1,28 @@
 """
-Hierarchical proof-of-concept statistical runner for HyPhi.
+Statistics for curvature entropies nested as dyad, trial and window.
 
-Runs **alongside** ``hyper_ccor_ragg_frc.py``'s pooled energy-distance tests
-— the old pipeline is untouched — and writes a parallel JSON report:
+Reads the results of ``hyper_ccorr_{frc,aug_frc}.py`` and writes
+``hierarchical_stats_{FRC|AFRC}_n_perm_{N}_config_{ID}.json``:
 
-    hierarchical_stats_{FRC|AFRC}_n_perm_{N}_config_{ID}.json
+1. Permutation test of the conditions, with labels permuted within each dyad, trial by trial
+   (``hyphi.stats.hierarchical_permutation_test``).
+2. Mixed-effects model ``entropy ~ C(condition)`` with a random intercept per dyad and a variance
+   component per trial, for two dyads or more (``hyphi.stats.mixed_effects_test``).
+3. Energy distance between the conditions per dyad, averaged over dyads, with the same permutations.
+4. A cross-validated classifier that compares curvature entropies with synchrony and graph metrics of the
+   same graphs (``hyphi.benchmarks``). The folds keep each dyad together when there are two or more.
+5. The permutation test with shuffled dyad labels (``hyphi.null_models``), for two dyads or more.
+6. Cohen's d for each pair of conditions, also per window, and the number of dyads needed for 80% power at
+   alpha=0.05.
 
-What this script does:
-
-1. **Preflight dyad check** — inspects what has actually been loaded (not just
-   what the config declares), categorizes the statistical regime (single-dyad
-   demo / proof-of-concept / small-sample / exploratory), and decides which
-   analyses are statistically meaningful *before* the permutation loops run.
-   Any stage that can't run given the current N is skipped for a reason.
-2. **Hierarchical permutation**: permutes condition labels *within dyad, at
-   the trial level*, keeping window blocks intact — no more pooling across
-   dyads/trials/windows. (``hyphi.stats.hierarchical_permutation_test``)
-3. **Mixed-effects model**: fits ``entropy ~ C(condition)`` with dyad-level
-   random intercept and a trial-level nested variance component. Requires
-   ≥2 dyads. (``hyphi.stats.mixed_effects_test``)
-4. **Hierarchical energy distance**: per-dyad pairwise energy distance
-   averaged across dyads, with the same hierarchical permutation for null.
-5. **Benchmark head-to-head**: PLV/wPLI-like block summaries and
-   graph-theoretic metrics (modularity, global efficiency, assortativity,
-   clustering) extracted from the same windowed CCORR graphs, then a
-   cross-validated classifier with ``StratifiedGroupKFold`` on dyad (≥2
-   dyads) or ``StratifiedKFold`` (N=1) compares curvature-entropy features
-   vs. benchmarks vs. their concatenation. (``hyphi.benchmarks``)
-6. **Null models**: dyad-label shuffle sanity check (requires ≥2 dyads);
-   within-dyad condition-label surrogate cross-check. (``hyphi.null_models``)
-7. **Effect sizes**: Cohen's d scalar and per-window time series for each
-   condition pair; minimum N dyads required for 80% power at alpha=0.05.
-   (``hyphi.stats.cohens_d``, ``cohens_d_timeseries``, ``required_sample_size``)
-8. **Adaptive framing**: the banner and JSON framing text are generated
-   from the actual loaded N; the word "proof-of-concept" sticks until the
-   sample size comfortably exceeds the required-N implied by the observed
-   effect sizes.
+The script first checks which dyads and conditions were loaded and skips the analyses that they do not
+allow.
 
 Usage
 -----
     python hierarchical_stats_runner.py <config.toml> <FRC|AFRC> [--strict]
 
-    --strict   abort if no inferential analyses are runnable given the
-               loaded N; otherwise the runner still produces descriptive
-               effect sizes and power estimates.
+    --strict   stop if no test can be run with the dyads that were loaded
 
 Years: 2026
 """
@@ -82,8 +61,7 @@ hyphi_config.init()  # load hyphi config
 logger = logging.getLogger("hyphi.hierarchical_stats_runner")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s  %(levelname)-7s %(name)s :: %(message)s")
 
-# Regime thresholds (inclusive lower bounds).  Tunable; every stage gates
-# on explicit capabilities, not on the regime label.
+# Smallest number of dyads of each regime.
 _REGIME_SINGLE = 1
 _REGIME_POC = 2
 _REGIME_SMALL = 5
@@ -95,7 +73,7 @@ _REGIME_EXPLORATORY = 10
 
 @dataclass
 class Capabilities:
-    """Outcome of the preflight check: what this N can and cannot support."""
+    """The loaded dyads and conditions, and the analyses that they allow."""
 
     n_dyads_loaded: int
     n_dyads_configured: int
@@ -196,31 +174,28 @@ def _classify_regime(n_dyads: int) -> str:
 
 def preflight_check(entropies: dict, config: dict) -> Capabilities:
     """
-    Crucial gate — inspect what actually loaded and decide which analyses to run.
+    Check which dyads and conditions were loaded and decide which analyses to run.
 
-    Called before any permutation loop. Distinguishes:
-      * n_dyads_loaded — dyads with at least one condition on disk.
-      * n_dyads_complete — dyads that have *every* configured condition.
-
-    Capability flags are derived from these counts:
-      * can_hierarchical_perm — ≥1 dyad, ≥2 conditions.
-      * can_mixed_effects    — ≥2 dyads (random-intercept variance estimable).
-      * can_group_cv         — ≥2 dyads (StratifiedGroupKFold folds ≥2).
-      * can_dyad_null_sanity — ≥2 dyads (shuffling 1 label is a no-op).
-      * can_effect_sizes     — ≥1 dyad, ≥2 conditions with ≥2 observations each.
+    ``n_dyads_loaded`` counts dyads with at least one condition, ``n_dyads_complete`` those with all. The
+    analyses need:
+      * can_hierarchical_perm: 1 dyad, 2 conditions
+      * can_mixed_effects: 2 dyads, 2 conditions
+      * can_group_cv: 2 dyads
+      * can_dyad_null_sanity: 2 dyads
+      * can_effect_sizes: 1 dyad, 2 conditions
 
     """
     conditions_configured = list(config["trial_types"])
     n_dyads_loaded = len(entropies)
     n_dyads_configured = len(config["dyads"])
 
-    # How many conditions actually loaded anywhere
+    # Conditions of any dyad
     loaded_conditions = set()
     for by_cond in entropies.values():
         loaded_conditions.update(by_cond.keys())
     n_conds_loaded = len(loaded_conditions)
 
-    # Dyads that have the full set of configured conditions
+    # Dyads with every condition
     n_dyads_complete = sum(1 for by_cond in entropies.values() if set(by_cond.keys()) == set(conditions_configured))
 
     regime = _classify_regime(n_dyads_loaded)
@@ -239,7 +214,6 @@ def preflight_check(entropies: dict, config: dict) -> Capabilities:
         can_effect_sizes=(n_dyads_loaded >= 1 and n_conds_loaded >= 2),
     )
 
-    # Diagnostic notes
     if n_dyads_loaded < n_dyads_configured:
         caps.notes.append(
             f"Only {n_dyads_loaded} of {n_dyads_configured} configured dyads loaded "
@@ -261,34 +235,23 @@ def preflight_check(entropies: dict, config: dict) -> Capabilities:
 
 
 def regime_framing(caps: Capabilities) -> str:
-    """Human-readable framing paragraph derived from the capabilities."""
+    """One sentence on what the number of dyads allows."""
     n = caps.n_dyads_loaded
     if caps.regime == "empty":
-        return "No dyads loaded — every inferential analysis is disabled."
+        return "No dyads loaded; no test is run."
     if caps.regime == "single_dyad_demo":
-        return (
-            f"Single-dyad demonstration (N={n}). Between-dyad inference is not defined; "
-            "results below are within-dyad descriptives and the method demo only. "
-            "Do not quote p-values as confirmatory."
-        )
+        return f"One dyad (N={n}). The results describe this dyad; there is no inference between dyads."
     if caps.regime == "proof_of_concept":
         return (
-            f"Proof-of-concept run (N={n}). Severely underpowered for condition-level "
-            "inference. Read the output as method demonstration, not as confirmatory "
-            "tests. See `effect_sizes_and_power` for the minimum N dyads required to "
-            "reach 80% power at alpha=0.05 for each observed Cohen's d."
+            f"Too few dyads (N={n}) for tests between conditions. `effect_sizes_and_power` gives the number "
+            "of dyads needed for 80% power at alpha=0.05 for each observed Cohen's d."
         )
     if caps.regime == "small_sample":
         return (
-            f"Small-sample preliminary (N={n}). Inference is feasible but modestly powered; "
-            "focus on effect sizes and 95% CIs rather than p-value thresholds. "
-            "Confirm any borderline effect in a pre-registered larger sample."
+            f"Small sample (N={n}) with low power. `effect_sizes_and_power` gives the number of dyads needed "
+            "for each observed effect."
         )
-    return (
-        f"Exploratory run (N={n}). Standard hierarchical inference proceeds; "
-        "confirmatory claims still depend on pre-registration and on the observed "
-        "effect size relative to the required-N in `effect_sizes_and_power`."
-    )
+    return f"N={n} dyads. `effect_sizes_and_power` gives the number of dyads needed for each observed effect."
 
 
 def preflight_banner(caps: Capabilities, curvature: str, config: dict) -> str:
@@ -469,7 +432,7 @@ def run_classifier_comparison(
             groups_list.extend([d] * (n_trials * n_windows))
 
     if not X_curv_list:
-        logger.warning("No samples assembled — classifier comparison skipped.")
+        logger.warning("No samples for the classifier; comparison skipped.")
         return {"skipped": True, "reason": "no_data"}
 
     X_curv = np.concatenate(X_curv_list, axis=0)
@@ -500,7 +463,7 @@ def run_classifier_comparison(
 
 
 def run_null_model_sanity(long_df: pd.DataFrame, freq_bands: list[str], n_perms: int, seed: int) -> dict:
-    """Baseline: rerun hierarchical permutation with scrambled dyad labels."""
+    """Run the permutation test with shuffled dyad labels."""
     rng = np.random.default_rng(seed)
     shuffled = dyad_label_shuffle(long_df["dyad"].to_numpy(), rng=rng)
     scrambled_df = long_df.assign(dyad=shuffled)
@@ -557,15 +520,15 @@ def main(config_file: str, curvature: str, strict: bool = False) -> dict:
     config = resolve_loc_paths(load_config(config_path))
     freq_bands = list(config.get("freq_bands", [f"band{i}" for i in range(int(config.get("num_freqs", 8)))]))
 
-    # --- Load (cheap) ------------------------------------------------------
+    # --- Load --------------------------------------------------------------
     entropies = load_entropy_arrays(config, curvature)
 
-    # --- Preflight (crucial gate) -----------------------------------------
+    # --- What was loaded ---------------------------------------------------
     caps = preflight_check(entropies, config)
     print(preflight_banner(caps, curvature, config))
 
     if caps.n_dyads_loaded == 0:
-        msg = "No dyads loaded — aborting."
+        msg = "No dyads loaded."
         logger.error(msg)
         return {"error": "no_entropy_data", "searched_under": str(Path(config["result_loc"]).resolve())}
 
@@ -620,7 +583,7 @@ def main(config_file: str, curvature: str, strict: bool = False) -> dict:
 
     # --- Report -----------------------------------------------------------
     report = {
-        "description": "Proof-of-concept hierarchical statistical analysis (reviewer addendum, 2026-04).",
+        "description": "Proof-of-concept hierarchical statistical analysis.",
         "framing": regime_framing(caps),
         "capabilities": caps.to_json(),
         "n_permutations": n_perms,

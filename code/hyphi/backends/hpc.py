@@ -1,24 +1,12 @@
 """
-Scaling helpers for large curvature runs: thread budget, parallel map, HDF5 store.
+Helpers for large runs: threads per process, parallel map, HDF5 store.
 
-When a HyPhi study grows to many dyads x trials x sliding windows, two costs
-dominate, and neither is the curvature arithmetic (which the vectorized backends
-already make cheap):
-
-1. Thread oversubscription. Each worker process inherits a BLAS/OpenMP pool, so
-   ``P`` processes each spawning ``C`` threads contend for ``P * C`` threads on
-   ``C`` cores. :func:`limit_blas_threads` pins the math libraries to one thread
-   per process, and :func:`resolve_concurrency` allocates a shared ``(outer,
-   inner)`` budget so nested pools cannot fork-bomb.
-
-2. Filesystem metadata. Writing one small ``.npy`` per window produces millions
-   of inodes; on a cluster filesystem (Lustre, GPFS, NFS) the create/stat/quota
-   path, not the bytes, is the bottleneck. :class:`CurvatureStore` writes one
-   compressed HDF5 file per shard with a one-writer-per-file discipline, then
-   merges shards by metadata copy, collapsing the inode count.
-
-These patterns are adapted from the FrustraPy HPC tooling, validated there at
-cluster scale, and re-expressed here for the curvature-series workload.
+- :func:`limit_blas_threads` sets the math libraries to one thread per process, and
+  :func:`resolve_concurrency` shares the cores between processes and threads.
+- :func:`map_curvature_series` computes a series of graphs in one or several processes.
+- :class:`CurvatureStore` writes the results of many windows into one compressed HDF5 file
+  per writer and joins these files, because millions of small files are slow on the file
+  systems of a cluster.
 """
 
 from __future__ import annotations
@@ -46,8 +34,7 @@ _THREAD_ENV_VARS = (
 )
 
 
-# Backends holding a per-process GPU device context that does not survive fork/forkserver, so they
-# must not be run inside the multiprocessing pool (see map_curvature_series).
+# Backends with a GPU device context, which does not survive fork or forkserver.
 _GPU_BACKENDS = frozenset({"mlx", "cupy", "native"})
 
 
@@ -55,15 +42,13 @@ def limit_blas_threads(n: int = 1) -> None:
     """
     Pin BLAS/OpenMP thread pools to ``n`` threads per process.
 
-    Call this once, before importing or using NumPy in worker processes, so that
-    process-level parallelism over a graph series does not collide with
-    thread-level parallelism inside each math call. Uses ``setdefault`` so an
-    explicit user override is preserved.
+    Call it before NumPy is imported in a worker process. A value that is already set in
+    the environment is kept.
 
     Parameters
     ----------
     n : int
-        Threads per process (default 1, the safe choice under multiprocessing).
+        Threads per process (default 1).
 
     """
     for var in _THREAD_ENV_VARS:
@@ -72,10 +57,7 @@ def limit_blas_threads(n: int = 1) -> None:
 
 def resolve_concurrency(n_procs: int, n_items: int, cores: int | None = None) -> tuple[int, int]:
     """
-    Allocate a shared ``(outer, inner)`` concurrency budget.
-
-    Guarantees ``outer * inner <= cores`` so that an outer process pool and an
-    inner thread pool cannot oversubscribe the machine.
+    Share the cores between processes and threads.
 
     Parameters
     ----------
@@ -104,11 +86,10 @@ def resolve_concurrency(n_procs: int, n_items: int, cores: int | None = None) ->
 
 def _safe_start_method() -> str:
     """
-    Pick a multiprocessing start method that does not fork a GPU/BLAS process.
+    Pick a multiprocessing start method.
 
-    ``fork`` is unsafe after a Metal/MLX context or a threaded BLAS pool has been
-    initialized (it can deadlock, notably on macOS). Prefer ``forkserver``, then
-    ``spawn``, then ``fork``.
+    ``fork`` can deadlock after a Metal context or a threaded BLAS pool has been started,
+    so ``forkserver`` comes first, then ``spawn``, then ``fork``.
     """
     available = mp.get_all_start_methods()
     for method in ("forkserver", "spawn", "fork"):
@@ -136,11 +117,9 @@ def map_curvature_series(
     """
     Compute per-edge curvature over a series of graphs, optionally in parallel.
 
-    For the vectorized array backends the per-graph kernel is so cheap that
-    single-process execution is usually fastest (process startup and pickling
-    dominate); multiprocessing pays off mainly for the un-vectorized reference
-    backend or very large per-graph work. This helper makes both available and
-    pins BLAS threads in each worker.
+    One process is usually fastest for the array backends. Several help the reference
+    backend or very large graphs; each worker then uses one BLAS thread. GPU backends
+    always run in one process.
 
     Parameters
     ----------
@@ -166,11 +145,8 @@ def map_curvature_series(
     from . import forman_curvature, get_backend  # noqa: PLC0415
 
     graphs = list(graphs)
-    # Resolve the backend in the PARENT. A GPU backend (Metal / CUDA) holds a per-process device
-    # context that does not survive fork/forkserver: a worker dies while re-initialising it and
-    # pool.map() then blocks forever (observed ~35% of the time with Metal). GPU backends already
-    # parallelise within each graph, so the series runs serially for them; only the fork-safe CPU
-    # backends use the process pool.
+    # A worker that starts a GPU device context again can die, and pool.map() then never returns
+    # (about 35% of the runs with Metal). GPU backends therefore run in this process.
     is_gpu = get_backend(backend or "auto").name in _GPU_BACKENDS
     if n_procs <= 1 or len(graphs) <= 1 or is_gpu:
         return [
@@ -186,13 +162,10 @@ def map_curvature_series(
 
 class CurvatureStore:
     """
-    HDF5-backed store for curvature-series results at cluster scale.
+    HDF5 file with the curvatures of a series.
 
-    Writes one compressed HDF5 dataset per result group instead of one small
-    file per window, collapsing inode pressure on shared filesystems. Each
-    parallel writer should own its own shard file (``one writer per file``);
-    shards are then merged into a single file by metadata copy with
-    :meth:`merge_shards` (no recompression).
+    Holds one compressed dataset per key. Parallel writers each need a file of their own;
+    :meth:`merge_shards` joins these files without compressing them again.
 
     Parameters
     ----------
@@ -204,8 +177,7 @@ class CurvatureStore:
     Notes
     -----
     ``h5py`` is an optional dependency; install it with ``pip install
-    'hyphi[hpc]'``. Datasets use gzip compression with the shuffle filter, which
-    helps near-equal float64 curvature values.
+    'hyphi[hpc]'``. Datasets use gzip compression with the shuffle filter.
 
     """
 
@@ -262,10 +234,9 @@ class CurvatureStore:
     @classmethod
     def merge_shards(cls, out_path: str, shard_paths: list[str]) -> None:
         """
-        Merge per-writer shard files into one store by metadata copy.
+        Join the files of several writers into one.
 
-        Each shard's top-level objects are copied into ``out_path`` under a
-        per-shard group, avoiding recompression and concurrent-writer hazards.
+        The top-level objects of each file go into a group of their own in ``out_path``.
 
         Parameters
         ----------

@@ -99,7 +99,7 @@ class TestEntropyToLongDf:
             entropy_to_long_df(bad)
 
     def test_freq_bands_length_mismatch_raises(self):
-        # 3 frequency rows but only 2 band names would silently index out of range.
+        # 3 frequencies, 2 band names
         data = _synthetic_entropy_dict(n_freq=3)
         with pytest.raises(ValueError, match="freq_bands has 2 names"):
             entropy_to_long_df(data, freq_bands=["delta", "theta"])
@@ -139,7 +139,7 @@ class TestCohensD:
         assert cohens_d(np.array([1.0]), np.array([2.0])) == 0.0
 
     def test_paired_requires_equal_length(self):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="equal-length"):
             cohens_d(np.zeros(3), np.zeros(4), paired=True)
 
 
@@ -164,7 +164,7 @@ class TestCohensDTimeseries:
         assert abs(d[2]) < 0.2
 
     def test_mismatched_non_sample_axes_raise(self):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Non-sample axes"):
             cohens_d_timeseries(np.zeros((10, 4)), np.zeros((10, 5)), axis=0)
 
 
@@ -201,8 +201,6 @@ class TestHierarchicalPermutation:
             hierarchical_permutation_test(data=df, value_col="entropy", condition_col="condition", n_perms=10, seed=0)
 
     def test_null_p_calibrated_across_seeds(self):
-        # Regression: a degenerate null distribution once made every seed
-        # return the minimum possible p (a 100% false-positive rate).
         ps = []
         for seed in range(40):
             df = entropy_to_long_df(_synthetic_entropy_dict(n_dyads=3, effect=0.0, seed=seed))
@@ -211,21 +209,14 @@ class TestHierarchicalPermutation:
             )
             ps.append(res["p_value"])
         ps = np.asarray(ps)
-        # Under a true null, p is ~uniform on (0, 1]: the mean sits mid-range and
-        # only a small fraction fall below 0.05. The degenerate bug made EVERY
-        # seed return the minimum p. The mean/tail bands catch that severe failure;
-        # the KS test against Uniform(0, 1) is the sharper guard, since
-        # anti-conservativeness (the bug class fixed here) shifts the whole p-value
-        # distribution toward 0 and collapses the KS p-value. Everything here is
-        # seeded, so these thresholds are deterministic, not flaky (numpy is pinned
-        # < 2.0, so default_rng's stream is stable); the bands keep a wide margin
-        # over the observed values (mean 0.53, tail 0.0, KS p 0.27).
+        # Without an effect the p-values are uniform on (0, 1]. With these seeds their mean is 0.53,
+        # none lies below 0.05, and the KS test gives p = 0.27.
         assert 0.35 < ps.mean() < 0.65
         assert np.mean(ps < 0.05) <= 0.10
         assert kstest(ps, "uniform").pvalue > 0.02
 
     def test_inf_value_raises(self):
-        """Refuse non-finite (inf) values: isna() misses inf, but it still poisons the statistic."""
+        """Infinite values are refused."""
         df = entropy_to_long_df(_synthetic_entropy_dict(n_dyads=3, effect=0.0, seed=1))
         df.loc[5, "entropy"] = np.inf
         with pytest.raises(ValueError, match="non-finite"):
@@ -242,7 +233,7 @@ class TestHierarchicalPermutation:
         assert res["n_dyads"] == 4
 
     def test_pvalue_floored_by_add_one(self):
-        """The add-one estimator never returns 0: a huge effect floors p at 1/(n_perms + 1), not 0."""
+        """The smallest p-value is 1 / (n_perms + 1)."""
         df = entropy_to_long_df(_synthetic_entropy_dict(n_dyads=4, n_trials=6, effect=50.0, seed=2))
         n_perms = 500
         res = hierarchical_permutation_test(
@@ -251,7 +242,7 @@ class TestHierarchicalPermutation:
         assert res["p_value"] == pytest.approx(1.0 / (n_perms + 1))
 
     def test_n_trials_per_dyad_counts_across_conditions(self):
-        """n_trials_per_dyad sums permutable trial blocks across conditions (2 conditions x 4 trials = 8)."""
+        """n_trials_per_dyad counts the trials of all conditions (2 conditions x 4 trials = 8)."""
         df = entropy_to_long_df(
             _synthetic_entropy_dict(n_dyads=3, conditions=("A", "B"), n_trials=4, effect=0.0, seed=1)
         )
@@ -261,8 +252,7 @@ class TestHierarchicalPermutation:
         assert res["n_trials_per_dyad"] == {0: 8, 1: 8, 2: 8}
 
     def test_row_order_invariance(self):
-        # Regression: groupby index labels were once used as positional
-        # indices, so the result depended on the dataframe's row order.
+        # The result must not depend on the order of the rows.
         df = entropy_to_long_df(_synthetic_entropy_dict(n_dyads=3, effect=0.0, seed=1))
         kwargs = {"value_col": "entropy", "condition_col": "condition", "n_perms": 200, "seed": 7}
         res_a = hierarchical_permutation_test(data=df, **kwargs)
@@ -270,30 +260,21 @@ class TestHierarchicalPermutation:
         assert res_a["p_value"] == res_b["p_value"]
 
     def test_nan_condition_raises(self):
-        """Refuse data with missing condition labels."""
-        # Regression: a NaN condition label slipped past the uniqueness guard
-        # (nunique ignores NaN), made the observed statistic NaN, and the test
-        # silently returned the minimum possible p-value for any data.
+        """Missing condition labels are refused."""
         df = entropy_to_long_df(_synthetic_entropy_dict(n_dyads=3, effect=0.0, seed=1))
         df.loc[5, "condition"] = np.nan
         with pytest.raises(ValueError, match="missing values"):
             hierarchical_permutation_test(data=df, value_col="entropy", condition_col="condition", n_perms=10, seed=0)
 
     def test_nan_value_raises(self):
-        """Refuse data with missing values."""
-        # pandas mean() silently skips NaN values (a complete-case analysis the
-        # caller never asked for); the function must refuse instead.
+        """Missing values are refused."""
         df = entropy_to_long_df(_synthetic_entropy_dict(n_dyads=3, effect=0.0, seed=1))
         df.loc[5, "entropy"] = np.nan
         with pytest.raises(ValueError, match="missing values"):
             hierarchical_permutation_test(data=df, value_col="entropy", condition_col="condition", n_perms=10, seed=0)
 
     def test_nan_dyad_or_trial_raises(self):
-        """Refuse missing dyad/trial ids (groupby silently drops NaN keys, biasing the null)."""
-        # Regression: the validator guarded condition/value but not dyad/trial.
-        # A NaN there passed validation, then groupby dropped the row from the
-        # permutation index, freezing its label and biasing the null (measured:
-        # trial_id=NaN -> p=0.99, a row silently excluded).
+        """Missing dyad or trial ids are refused, because groupby drops them."""
         for col in ("dyad", "trial_id"):
             df = entropy_to_long_df(_synthetic_entropy_dict(n_dyads=2, n_trials=3, effect=0.0, seed=1))
             df.loc[df.index[0], col] = np.nan
@@ -303,9 +284,7 @@ class TestHierarchicalPermutation:
                 )
 
     def test_single_condition_per_dyad_raises(self):
-        """Refuse a between-subjects design: within-dyad permutation cannot move any label."""
-        # Regression: each dyad in only one condition silently returned p=1.0 for
-        # ANY effect (measured: A=0 vs B=100 across 6 dyads -> p=1.0).
+        """A design with one condition per dyad is refused: there is nothing to permute."""
         rows = [
             {
                 "dyad": d,
@@ -322,7 +301,7 @@ class TestHierarchicalPermutation:
             )
 
     def test_tiny_permutation_space_warns(self):
-        """Warn when one trial per condition makes significance structurally unreachable."""
+        """With one trial per condition no p-value below 0.05 is possible: a warning."""
         rows = [
             {"dyad": d, "condition": c, "trial_id": f"{d}__{c}__0", "entropy": v}
             for d in range(3)
@@ -334,7 +313,7 @@ class TestHierarchicalPermutation:
             )
 
     def test_non_positive_n_perms_raises(self):
-        """Refuse n_perms < 1 (zero permutations once returned a meaningless p=1.0)."""
+        """n_perms must be at least 1."""
         df = entropy_to_long_df(_synthetic_entropy_dict(n_dyads=2, n_trials=3, effect=0.0, seed=1))
         for n in (0, -5):
             with pytest.raises(ValueError, match="n_perms must be"):
@@ -343,15 +322,13 @@ class TestHierarchicalPermutation:
                 )
 
     def test_empty_data_raises(self):
-        """Refuse an empty frame (once reported p=1.0 on zero data)."""
+        """An empty frame is refused."""
         df = pd.DataFrame({"entropy": [], "condition": [], "dyad": [], "trial_id": []})
         with pytest.raises(ValueError, match="Empty data"):
             hierarchical_permutation_test(data=df, value_col="entropy", condition_col="condition", n_perms=10, seed=0)
 
     def test_mixed_type_trial_ids_run(self):
-        """Accept hand-built data with mixed-type trial ids."""
-        # Hand-built data may mix int and str trial ids; sorting by string form
-        # must not crash, and the result must stay valid.
+        """Trial ids can be numbers and strings in one frame."""
         df = pd.DataFrame(
             {
                 "dyad": [0] * 8,
@@ -366,8 +343,7 @@ class TestHierarchicalPermutation:
         assert 0.0 < res["p_value"] <= 1.0
 
     def test_colliding_trial_ids_raise(self):
-        # A trial id that restarts per condition merges blocks across
-        # conditions; the function must refuse rather than degenerate.
+        # trial ids that start again in every condition
         df = pd.DataFrame(
             {
                 "dyad": [0] * 8,
@@ -380,14 +356,14 @@ class TestHierarchicalPermutation:
             hierarchical_permutation_test(data=df, value_col="entropy", condition_col="condition", n_perms=10, seed=0)
 
     def test_two_sided_tail_uses_absolute_values(self):
-        """Cover the two-sided branch: a signed statistic counts |null| >= |observed|."""
+        """The two-sided test counts |null| >= |observed|."""
         df = entropy_to_long_df(_synthetic_entropy_dict(n_dyads=4, n_trials=4, effect=0.0, seed=3))
 
         def signed_mean_diff(d, value_col, condition_col):
             conds = sorted(d[condition_col].unique())
             a = d.loc[d[condition_col] == conds[0], value_col].mean()
             b = d.loc[d[condition_col] == conds[1], value_col].mean()
-            return float(a - b)  # can be negative, unlike the squared default
+            return float(a - b)  # can be negative
 
         res = hierarchical_permutation_test(
             data=df,

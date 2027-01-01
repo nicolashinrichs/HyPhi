@@ -1,8 +1,7 @@
 """Tests for the fMRI module.
 
-Checks the ROI correlation and partial-correlation connectivity, the end-to-end path from ROI
-time series to a curvature-entropy series, and that parcellation raises a clear error when
-nilearn is absent.
+Correlation and partial correlation of ROIs, the way from ROI time series to curvature entropies, and the
+error when nilearn is missing.
 """
 
 # %% Import
@@ -50,7 +49,7 @@ class TestROIConnectivity:
 
     @pytest.mark.parametrize("fn", [roi_correlation, roi_partial_correlation])
     def test_rejects_dead_roi(self, fn):
-        """A constant (dead/saturated) ROI is rejected loudly, not silently NaN-collapsed."""
+        """A constant ROI is refused."""
         data = _roi_timeseries(n_rois=6, n_times=400)
         data[2, :] = 7.0  # a dead ROI railed at a nonzero constant
         with pytest.raises(ValueError, match="zero variance"):
@@ -62,22 +61,20 @@ class TestROIConnectivity:
         [(1, 1, "at least 2"), (500, 50, "exceeds the series length"), (100, 0, "win_stride must be at least 1")],
     )
     def test_rejects_bad_window_params(self, fn, win_size, win_stride, match):
-        """Out-of-range win_size/win_stride raise clear errors, not opaque numpy failures."""
+        """win_size and win_stride outside their range raise a ValueError."""
         data = _roi_timeseries(n_rois=6, n_times=400)
         with pytest.raises(ValueError, match=match):
             fn(data, win_size=win_size, win_stride=win_stride)
 
     def test_partial_correlation_warns_on_short_window(self):
-        """win_size <= n_rois makes the covariance rank-deficient -> warn that pcorr is unreliable."""
+        """A window not longer than the number of ROIs gives a warning."""
         data = _roi_timeseries(n_rois=10, n_times=400)
         with pytest.warns(UserWarning, match="rank-deficient"):
             roi_partial_correlation(data, win_size=8, win_stride=4)
 
     def test_partial_correlation_rejects_out_of_range(self, monkeypatch):
-        """A degenerate window yielding |pcorr| > 1 is rejected, not fed into curvature."""
-        # In the wild this comes from a near-constant ROI; the blow-up is numerically version-dependent
-        # (it did not reproduce on the 3.13 BLAS), so force it deterministically: stub pinv to the
-        # precision matrix P=[[1,2],[2,1]], giving pcorr_01 = -2.
+        """A partial correlation beyond 1 in size is refused."""
+        # An almost constant ROI can cause this. Here pinv is replaced: P = [[1, 2], [2, 1]] gives -2.
         monkeypatch.setattr(np.linalg, "pinv", lambda _m: np.array([[1.0, 2.0], [2.0, 1.0]]))
         data = np.random.default_rng(0).standard_normal((2, 200))  # 2 valid (non-constant) ROIs
         with pytest.raises(ValueError, match="exceeds"):
@@ -85,10 +82,9 @@ class TestROIConnectivity:
 
     @pytest.mark.parametrize("fn", [roi_correlation, roi_partial_correlation])
     def test_rejects_nonfinite_input(self, fn):
-        """inf/NaN in the input is rejected with a clear ValueError (not an opaque LinAlgError)."""
+        """NaN or infinite input raises a ValueError."""
         data = _roi_timeseries(n_rois=5, n_times=300)
-        # Place the NaN in a stride GAP (win_size=50, win_stride=100 -> windows 0/100/200, gap 50..100),
-        # so only the early _check_2d guard catches it; the per-window guard never sees this sample.
+        # The NaN lies between two windows, so only the check of the whole input finds it.
         data[0, 70] = np.nan
         with pytest.raises(ValueError, match="inf or NaN"):
             fn(data, win_size=50, win_stride=100)
@@ -109,10 +105,10 @@ class TestEndToEnd:
 
 
 class TestSignedConnectivityIsAbsed:
-    """The downstream graph builder takes |connectivity|, so the correlation sign is discarded."""
+    """build_sliding_window_graphs takes the absolute value of a correlation."""
 
     def test_anticorrelation_equals_correlation_in_graph_weights(self):
-        """+r and -r of equal magnitude give identical graph edge weights (sign discarded by abs)."""
+        """+r and -r give the same edge weight."""
         base = np.random.default_rng(0).standard_normal((1, 300))
         pos = np.vstack([base, base])  # corr(roi0, roi1) = +1
         neg = np.vstack([base, -base])  # corr(roi0, roi1) = -1
@@ -124,10 +120,10 @@ class TestSignedConnectivityIsAbsed:
 
 
 class TestParcellation:
-    """Parcellation delegates to nilearn and errors clearly when it is absent."""
+    """Parcellation needs nilearn."""
 
     def test_requires_nilearn_when_absent(self):
-        """Without nilearn, parcellate raises an informative ImportError."""
+        """Without nilearn, parcellate raises an ImportError."""
         if importlib.util.find_spec("nilearn") is not None:
             pytest.skip("nilearn is installed; the missing-dependency path is not exercised")
         with pytest.raises(ImportError, match="requires nilearn"):

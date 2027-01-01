@@ -20,8 +20,7 @@ from hyphi.modeling.entropies import (
     vec_quantiles,
 )
 
-# Curvature-distribution estimators that follow the shared degenerate-input contract (von_neumann is
-# excluded: it scores the graph's Laplacian spectrum, not the curvature samples).
+# The estimators of the curvature distribution (all but von_neumann).
 ALL_ESTIMATOR_NAMES = [
     "vasicek",
     "van_es",
@@ -131,7 +130,7 @@ class TestQuantiles:
         assert result.shape == (2, 1)
 
     def test_edge_poor_graph_returns_nan_sentinel(self):
-        """An edgeless graph yields a NaN sentinel of the right shape, not an IndexError (issue #102)."""
+        """A graph without edges gives NaN for every quantile (issue #102)."""
         empty = nx.empty_graph(5)  # 5 nodes, no edges -> empty curvature distribution
         qs = [0.1, 0.25, 0.5, 0.75, 0.9]
 
@@ -139,7 +138,7 @@ class TestQuantiles:
         assert result.shape == (len(qs),)
         assert np.all(np.isnan(result))
 
-        # vec_quantiles over a mix keeps the per-graph rows aligned (NaN row for the edge-poor graph).
+        # vec_quantiles gives this graph a row of NaN.
         good = self._make_graph_with_known_curvatures(np.random.randn(50))
         stacked = vec_quantiles([empty, good], qs=qs)
         assert stacked.shape == (2, len(qs))
@@ -169,7 +168,7 @@ class TestVecEntropy:
 
 
 class TestEstimatorRegistry:
-    """The registry exposes every estimator by name and dispatches through compute_entropy."""
+    """Every estimator can be called by name, also through compute_entropy."""
 
     @pytest.mark.parametrize("name", ALL_ESTIMATOR_NAMES)
     def test_each_estimator_runs_and_is_finite(self, name):
@@ -180,7 +179,7 @@ class TestEstimatorRegistry:
         assert np.isfinite(H)
 
     def test_compute_entropy_reaches_every_estimator(self):
-        """compute_entropy dispatches to all eight estimators plus the kde alias."""
+        """compute_entropy dispatches to every registered estimator and to the kde alias."""
         rng = np.random.default_rng(1)
         G = _graph_with_curvatures(rng.standard_normal(400))
         for name in [*ALL_ESTIMATOR_NAMES, "kde"]:
@@ -189,7 +188,7 @@ class TestEstimatorRegistry:
             assert np.isfinite(out[0])
 
     def test_unknown_method_raises(self):
-        """An unknown estimator name raises a clear ValueError, both directly and via the facade."""
+        """An unknown estimator name raises a ValueError, here and in compute_entropy."""
         rng = np.random.default_rng(2)
         G = _graph_with_curvatures(rng.standard_normal(50))
         with pytest.raises(ValueError, match="Unknown entropy method"):
@@ -199,45 +198,39 @@ class TestEstimatorRegistry:
 
 
 class TestDegenerateInput:
-    """Degenerate and tied input is finite (no -inf/NaN/raise): contentless -> 0.0, constant -> ~0."""
+    """Too few values give 0.0, a constant distribution about 0, and ties a finite value."""
 
     @pytest.mark.parametrize("name", ALL_ESTIMATOR_NAMES)
     def test_single_value_is_contentless(self, name):
-        """A single-edge graph (one curvature value) has no distribution: returns the 0.0 sentinel."""
+        """A graph with one edge gives 0.0."""
         G = _graph_with_curvatures([1.0])
         assert get_estimator(name)(G) == _CONTENTLESS_ENTROPY
 
     @pytest.mark.parametrize("name", ALL_ESTIMATOR_NAMES)
     def test_empty_is_contentless(self, name):
-        """An edgeless graph (no curvatures) has no distribution: returns the 0.0 sentinel."""
+        """A graph without edges gives 0.0."""
         G = nx.Graph()
         assert get_estimator(name)(G) == _CONTENTLESS_ENTROPY
 
     @pytest.mark.parametrize("name", ALL_ESTIMATOR_NAMES)
     @pytest.mark.parametrize("n_samples", [2, 3, 4])
     def test_too_few_samples_are_contentless(self, name, n_samples):
-        """Fewer than k + 1 = 5 samples is too few for the kNN estimators (which would raise/return
-        inf); the guard returns the 0.0 sentinel for every estimator rather than raising."""
+        """Fewer than k + 1 = 5 values, too few for the kNN estimators, give 0.0 for every estimator."""
         G = _graph_with_curvatures([1.0 + i for i in range(n_samples)])
         assert get_estimator(name)(G) == _CONTENTLESS_ENTROPY
 
     @pytest.mark.parametrize("name", ALL_ESTIMATOR_NAMES)
     def test_constant_curvatures_read_as_minimum(self, name):
-        """A constant (zero-variance) distribution dithers to a unit uniform, so entropy reads ~0
-        (the low end), not the high extreme and not -inf."""
+        """The entropy of a constant distribution is about 0."""
         G = _graph_with_curvatures([2.0] * 30)
         value = float(get_estimator(name)(G))
         assert np.isfinite(value)
-        # bound covers all estimators' constant value (kde_tsallis runs to ~ -1.44 since a
-        # concentrated density has a large integral term); the strict "minimum" property (ordered <=
-        # disordered) is asserted in test_constant_below_disordered.
+        # kde_tsallis gives about -1.44
         assert abs(value) < 2.0
 
     @pytest.mark.parametrize("name", ALL_ESTIMATOR_NAMES)
     def test_few_distinct_integer_curvatures_are_finite(self, name):
-        """Regression for the #28 near-constant gap: a few-distinct, heavily-tied integer curvature
-        distribution (what near-lattice Forman-Ricci graphs produce across the small-world
-        transition) must be finite for every estimator, not -inf/NaN/raise."""
+        """Few distinct integers with many ties, as on graphs close to a lattice, give finite values (issue #28)."""
         rng = np.random.default_rng(0)
         curvatures = rng.choice([-9.0, -8.0, -7.0], size=60).tolist()
         G = _graph_with_curvatures(curvatures)
@@ -246,8 +239,7 @@ class TestDegenerateInput:
 
     @pytest.mark.parametrize("name", ALL_ESTIMATOR_NAMES)
     def test_constant_below_disordered(self, name):
-        """The dithered constant (ordered) reads no higher than a genuinely disordered distribution,
-        so the entropy-over-time transition peak is preserved (ordered = minimum)."""
+        """The entropy of a constant distribution is not above that of a wide one."""
         rng = np.random.default_rng(1)
         ordered = _graph_with_curvatures([3.0] * 60)
         disordered = _graph_with_curvatures(rng.integers(-12, 5, size=60).astype(float).tolist())
@@ -255,7 +247,7 @@ class TestDegenerateInput:
 
 
 class TestNewEntropyNotions:
-    """Known-answer tests for the entropy notions added for the suite (issue #11)."""
+    """Known values of the von Neumann, histogram, KDE Renyi and KDE Tsallis entropies and of the series measures."""
 
     @pytest.mark.parametrize("n", [4, 5, 10, 20])
     def test_von_neumann_complete_graph(self, n):
@@ -265,7 +257,7 @@ class TestNewEntropyNotions:
         assert entropy_von_neumann(nx.complete_graph(n)) == pytest.approx(np.log(n - 1), abs=1e-9)
 
     def test_von_neumann_edgeless_is_contentless(self):
-        """An edgeless graph has no spectrum to score: the contentless sentinel."""
+        """A graph without edges gives 0.0."""
         from hyphi.modeling.entropies import entropy_von_neumann
 
         assert entropy_von_neumann(nx.empty_graph(5)) == _CONTENTLESS_ENTROPY
@@ -281,12 +273,11 @@ class TestNewEntropyNotions:
 
     @pytest.mark.parametrize("k", [16, 32, 64])
     def test_histogram_wide_integer_range_small_n(self, k):
-        """Regression: integer-edge binning recovers log k even on a WIDE integer range at moderate N,
-        where numpy 'auto' (Sturges floor) would merge integers and saturate the entropy."""
+        """One bin per integer gives log k also on a wide range, where the "auto" rule of NumPy merges integers."""
         from hyphi.modeling.entropies import entropy_histogram
 
         rng = np.random.default_rng(0)
-        # 50 samples per value over k distinct integers: a wide range that 'auto' under-resolves.
+        # 50 samples of each of k integers.
         values = np.repeat(np.arange(k, dtype=float), 50)
         rng.shuffle(values)
         assert entropy_histogram(_graph_with_curvatures(values)) == pytest.approx(np.log(k), abs=0.1)
@@ -336,7 +327,7 @@ class TestNewEntropyNotions:
         assert irregular > regular
 
     def test_new_estimators_finite_across_transition(self):
-        """All four new estimators are finite across a real small-world rewiring sweep."""
+        """These four estimators are finite over a small-world sweep."""
         from hyphi.modeling.graph_curvatures import compute_frc_vec
         from hyphi.simulation.graph_simulations import gen_tv_sw
 

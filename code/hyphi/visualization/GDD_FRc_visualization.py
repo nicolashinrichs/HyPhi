@@ -1,14 +1,13 @@
 """
-Plotting helpers for the Forman-Ricci / Graph Diffusion Distance (GDD) pipeline.
+Plots of Forman-Ricci curvatures and of the graph diffusion distance (GDD).
 
-Companion module to :mod:`hyphi.modeling.GDD_FRc_helpers` and
-:mod:`hyphi.modeling.transform_curvature`.  These functions render:
+For the results of :mod:`hyphi.modeling.GDD_FRc_helpers` and :mod:`hyphi.modeling.transform_curvature`:
 
 - per-matrix histograms of (transformed) curvature distributions,
 - a successive-GDD line plot for time-ordered graph sequences,
 - a pairwise-GDD heatmap for unordered graph collections.
 
-All functions return matplotlib objects; nothing is shown automatically.
+All functions return Matplotlib objects and show nothing.
 """
 
 from __future__ import annotations

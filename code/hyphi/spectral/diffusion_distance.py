@@ -1,12 +1,9 @@
 """
-Heat-diffusion distance between two graphs and edge-deletion perturbation (EDP).
+Heat-diffusion distance between two graphs, and edge-deletion perturbation (EDP).
 
-This is the spectral counterpart to the FRC-weighted GDD pipeline in
-:mod:`hyphi.modeling.GDD_FRc_helpers`: instead of computing a single closed-form
-heat-kernel distance, this module sweeps a time axis ``[0, time_limit]`` at
-sampling rate ``fs`` and returns the *maximum* Frobenius difference between the
-two heat operators.  Useful when you want to detect the timescale at which two
-networks are most distinguishable, not just an aggregate scalar.
+The distance is the largest Frobenius difference between the two heat operators over the times
+``[0, time_limit)``, sampled at the rate ``fs``. :mod:`hyphi.modeling.GDD_FRc_helpers` computes a diffusion
+distance with curvatures as edge weights.
 """
 
 import numpy as np
@@ -16,7 +13,7 @@ import hyphi.spectral.laplace as lap
 
 
 def main():
-    """Return 0 as the module entry-point placeholder."""
+    """Return 0."""
     return 0
 
 
@@ -50,10 +47,8 @@ def diffusion_distance(adj1: np.ndarray, adj2: np.ndarray, time_limit: float, fs
         return la.norm(A, ord="fro")
 
     def heat_operator(t, eigvals, eigvecs):
-        # lap.laplace uses eigh on the symmetric Laplacian, so its eigenvectors are orthonormal
-        # and the heat kernel is exp(-t * L) = V @ diag(exp(-t * lambda)) @ V.T. Build the matrix
-        # exponential from the (1-D) eigenvalues rather than calling expm on the eigenvalue vector.
-        # The decaying sign matches hyphi.modeling.curvatures.heat_kernel_distance.
+        # The eigenvectors V of the Laplacian are orthonormal, so the heat kernel is
+        # exp(-t * L) = V @ diag(exp(-t * lambda)) @ V.T.
         return eigvecs @ np.diag(np.exp(-t * eigvals)) @ eigvecs.T
 
     time = np.arange(0, time_limit, 1 / fs)
@@ -100,9 +95,8 @@ def EDP(A, m, n, fs):
     Compute the normalized edge-deletion perturbation (EDP) for edge ``(m, n)``.
 
     Deletes the edge ``(m, n)`` from ``A`` and returns the diffusion distance between the
-    original and perturbed graphs, normalized by the edge weight ``A[m, n]``. If edge
-    ``(m, n)`` is absent (``A[m, n] == 0``), ``chi`` is 0 and ``A_prime`` is an unmodified
-    copy of ``A`` (so callers can rely on a valid matrix in either branch).
+    original and perturbed graphs, normalized by the edge weight ``A[m, n]``. Without an edge
+    ``(m, n)``, ``chi`` is 0 and ``A_prime`` is a copy of ``A``.
 
     Parameters
     ----------
@@ -127,8 +121,7 @@ def EDP(A, m, n, fs):
         dgdd = diffusion_distance(A, A_prime, 100, fs)
         chi = dgdd / A[m, n]
     else:
-        # No edge to delete — return an untouched copy so callers always
-        # receive a valid (n, n) matrix instead of an UnboundLocalError.
+        # No edge to delete.
         A_prime = np.copy(A)
         chi = 0
     return chi, A_prime

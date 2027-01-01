@@ -1,20 +1,21 @@
 """
-Coupled Kuramoto oscillator simulation and phase-locking connectivity.
+Coupled Kuramoto oscillators and their phase-locking values.
 
-Simulates a network of coupled Kuramoto phase oscillators (all-to-all mean-field dynamics,
-integrated with a JAX-compiled RK4 step) and derives phase-locking-value (PLV) connectivity
-from the resulting phase trajectories, with the windowed PLV vectorized through ``jax.vmap``.
-By driving the coupling through the synchronization transition, this provides ground-truth
-phase data whose critical point is known, against which the curvature-entropy pipeline is
-benchmarked. ``simulate_kuramoto`` runs the dynamics; ``get_plv_matrix`` and ``get_plv_graphs``
-turn phases into connectivity matrices and graphs.
+``simulate_kuramoto`` integrates a network of phase oscillators with all-to-all coupling (RK4 in JAX).
+``get_plv_matrix`` and ``get_plv_graphs`` compute phase-locking values (PLV) and graphs from the phases.
+The coupling at which the oscillators synchronise is known, so these data can test the curvature
+entropy.
 """
 
 # %% Import
-import jax.numpy as jnp
 import networkx as nx
 import numpy as np
-from jax import jit, lax, random, vmap
+
+from hyphi._optional import needs_extra
+
+with needs_extra("sim"):
+    import jax.numpy as jnp
+    from jax import jit, lax, random, vmap
 
 # %% Functions >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o
 

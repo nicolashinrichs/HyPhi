@@ -1,21 +1,15 @@
 """
 Native C++/CUDA/Metal backend via the optional ``hyphi_native`` extension.
 
-This backend wraps the compiled ``hyphi_native`` module (built from the
-``native/`` subproject with nanobind + scikit-build-core). It is the
-hand-written-kernel path: a C++ CPU reference, a CUDA ``.cu`` kernel (float64),
-and a Metal compute shader (float32), selected at call time by ``device``.
-
-The extension is optional and is not built by a plain ``pip install hyphi``. When
-it is absent, :meth:`is_available` returns ``False`` and the dispatcher never
-selects this backend; the pure-Python array backends (NumPy, CuPy, MLX) cover
-the same 1d kernel without a compiler. Build it with::
+The extension is built from ``native/`` and computes 1d curvature on the CPU (float64), with
+CUDA (float64) or with Metal (float32), selected by ``device``. ``pip install hyphi`` does
+not build it. To build it::
 
     pip install ./native                                       # CPU C++ only
     pip install ./native -C cmake.define.HYPHI_NATIVE_CUDA=ON  # + CUDA
     pip install ./native -C cmake.define.HYPHI_NATIVE_METAL=ON # + Metal
 
-See ``native/README.md`` and ``native/NATIVE_BACKEND_DESIGN.md``.
+See ``native/README.md``.
 """
 
 from __future__ import annotations
@@ -42,14 +36,13 @@ def _import_native():
 
 class NativeExtBackend(CurvatureBackend):
     """
-    Hand-written C++/CUDA/Metal kernel backend via ``hyphi_native``.
+    Backend of the compiled extension ``hyphi_native``.
 
     Parameters
     ----------
     device : {"cpu", "cuda", "metal"}
-        Which compiled device path to dispatch to. ``"cpu"`` is the C++
-        reference (float64); ``"cuda"`` requires a CUDA build and an NVIDIA GPU
-        (float64); ``"metal"`` requires a Metal build on Apple Silicon (float32).
+        ``"cpu"`` (float64), ``"cuda"`` (float64, needs a CUDA build and an NVIDIA GPU) or
+        ``"metal"`` (float32, needs a Metal build on Apple Silicon).
 
     """
 
@@ -58,7 +51,7 @@ class NativeExtBackend(CurvatureBackend):
     compute_dtype = "float64"
 
     def __init__(self, device: str = "cpu") -> None:
-        """Bind this backend to a compiled device path (``cpu``, ``cuda`` or ``metal``)."""
+        """Select the device (``cpu``, ``cuda`` or ``metal``)."""
         self.device = device
         self.device_kind = "cuda" if device == "cuda" else "metal" if device == "metal" else "cpu"
         self.compute_dtype = "float32" if device == "metal" else "float64"
@@ -74,7 +67,7 @@ class NativeExtBackend(CurvatureBackend):
         method: str = "1d",
         face_weight: str = "area",  # noqa: ARG002 (used by augmented only, which this backend rejects)
     ) -> np.ndarray:
-        """Per-edge 1d Forman curvature via the compiled native kernel."""
+        """Per-edge 1d Forman curvature from the extension."""
         if method != "1d":
             raise NotImplementedError(
                 f"NativeExtBackend implements method='1d' only; got {method!r}. "
@@ -96,8 +89,7 @@ class NativeExtBackend(CurvatureBackend):
         try:
             out = native.forman_1d(graph.n_nodes, ei, ej, we, self.device)
         except RuntimeError:
-            # The requested device was not compiled in or is absent; honor the
-            # documented fallback to the C++ CPU path rather than propagating.
+            # The device was not compiled in or is not present: compute on the CPU.
             if self.device == "cpu":
                 raise
             out = native.forman_1d(graph.n_nodes, ei, ej, we, "cpu")

@@ -1,12 +1,10 @@
-"""Regression test: Ollivier-Ricci curvature must map coupling SIMILARITY weights to a
-transport DISTANCE before the optimal transport; otherwise the transport runs on the
-wrong geometry.
+"""
+Ollivier-Ricci curvature maps coupling weights to lengths.
 
-GraphRicciCurvature treats the edge ``weight`` as the DISTANCE in its transport shortest
-paths. HyPhi maps similarity to length (stronger coupling -> shorter distance):
-``metric="inverse"`` (``1 / w``, the default since 2.3.0) or ``metric="neglog"``
-(``-log(w)``, the 2.2.0 default, tested here against a golden). ``metric="raw"`` keeps the
-pre-2.2.0 behaviour, which is incorrect for similarity weights. See ``_orc_distance_graph``.
+GraphRicciCurvature reads an edge ``weight`` as a length. HyPhi maps a coupling to a length, so that a
+stronger one is shorter: ``metric="inverse"`` (``1 / w``, the default since 2.3.0) or ``metric="neglog"``
+(``-log(w)``, the default of 2.2.0, compared here with stored values). ``metric="raw"`` uses the weight
+itself. See ``_orc_distance_graph``.
 """
 
 import math
@@ -16,9 +14,7 @@ import pytest
 
 from hyphi.modeling.graph_curvatures import _GRC_MIN_LENGTH, _orc_distance_graph, compute_orc
 
-# A small fixed coupling-similarity graph and the neglog ORC it must reproduce
-# (alpha=0.5, exp_power=2.0, method="OTD"). Regenerate GOLDEN only if the
-# ORC convention is deliberately changed.
+# A small graph and its curvature with neglog lengths (alpha=0.5, exp_power=2.0, method="OTD").
 _EDGES = [(0, 1, 0.9), (1, 2, 0.5), (2, 3, 0.7), (3, 0, 0.4), (0, 2, 0.3), (1, 3, 0.6)]
 _GOLDEN = {
     (0, 1): 0.16567,
@@ -77,14 +73,14 @@ def test_golden_neglog_orc():
 
 
 def test_neglog_differs_from_raw():
-    """The bug this guards against: raw similarity weights give a different (wrong) ORC."""
+    """Weights read as lengths give another curvature."""
     neglog, raw = _orc("neglog"), _orc("raw")
     max_diff = max(abs(neglog[k] - raw[k]) for k in neglog)
     assert max_diff > 1e-2, "neglog and raw ORC are indistinguishable; the transform is not applied"
 
 
 def test_bad_metric_raises():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="metric must be"):
         _orc_distance_graph(_graph(), "similarity")
 
 

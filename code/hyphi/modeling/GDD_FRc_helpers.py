@@ -1,11 +1,8 @@
 """
-GDD / Forman-Ricci pipeline helpers.
+Forman-Ricci curvature and graph diffusion distance (GDD) for a collection of adjacency matrices.
 
-These functions stitch together adjacency matrices, Forman-Ricci curvature
-computation, and graph diffusion distance (GDD) into a small bundle-oriented
-pipeline used by the ``GDD_FRc_*`` notebooks.  Pure orchestration: all of the
-actual graph maths live in :mod:`hyphi.modeling.graph_curvatures` (FRC) and
-:mod:`hyphi.modeling.curvatures` (Laplacian, heat-kernel distance).
+These functions call :mod:`hyphi.modeling.graph_curvatures` and :mod:`hyphi.modeling.curvatures` for
+every matrix of a dictionary and return the results in dictionaries with the same keys.
 """
 
 import itertools
@@ -163,10 +160,8 @@ def compute_successive_gdd(
     Returns
     -------
     gdd_dict : dict
-        Dictionary keyed by the EARLIER index of each consecutive pair:
-        {1: d(G2, G1), 2: d(G3, G2), ...}. For sorted indices t, entry ``t``
-        holds the diffusion distance between graph ``t`` and graph ``t+1`` (the
-        successive-pair distance plotted against the earlier index).
+        Distances of consecutive graphs, keyed by the earlier index:
+        {1: d(G2, G1), 2: d(G3, G2), ...}.
 
     """
     indices = sorted(weighted_graphs.keys())

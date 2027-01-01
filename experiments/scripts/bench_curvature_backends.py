@@ -1,25 +1,21 @@
 """
-Reproducible apples-to-apples benchmark and parity report for the curvature backends.
+Compare the curvature backends with the NetworkX reference and time them.
 
-Runs every available backend (NetworkX reference, vectorized NumPy CPU, CuPy
-CUDA, MLX Metal) on a grid of graphs and prints, in Markdown:
+Runs every available backend (NetworkX reference, NumPy, CuPy on CUDA, MLX on Metal)
+on seeded graphs and prints, in Markdown:
 
-1. a hardware/software provenance header,
-2. a PARITY table (max abs/relative error and Pearson r vs the NetworkX reference),
-3. a SINGLE-GRAPH timing table (median wall time per backend per graph size),
-4. a SERIES THROUGHPUT table (whole sliding-window series, including
-   NumPy across-graph multiprocessing), which is the shape the NeurReps and
-   Kuramoto pipelines actually run.
+1. the hardware and software of the machine,
+2. the errors against the NetworkX reference (absolute, relative, Pearson r),
+3. the median wall time per backend and graph,
+4. the time for a whole series of graphs, also with several processes.
 
-Every number is measured here, not asserted. Same seeds give the same graphs, so
-results are reproducible. Timing is the median of repeated runs after a warmup;
-correctness is gated against the reference, never against a timing target.
+Times are medians of repeated runs after a warm-up.
 
 Usage
 -----
     python experiments/scripts/bench_curvature_backends.py [--quick]
 
-``--quick`` shrinks the grid for a fast smoke run.
+``--quick`` uses fewer and smaller graphs.
 """
 
 from __future__ import annotations

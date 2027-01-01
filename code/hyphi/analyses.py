@@ -1,5 +1,5 @@
 """
-Analyzes module for HyPhi: Graph curvature and entropy computations.
+From connectivity matrices to graphs, curvature and entropy.
 
 Years: 2026
 """
@@ -51,7 +51,16 @@ def build_sliding_window_graphs(connectivity_matrix: np.ndarray) -> list[nx.Grap
     absolute cut-off (``prune_graph_by_weight``) makes the edge set depend on the coupling level;
     a proportional (fixed-density) threshold does not. See ``docs/gain-invariance.md``.
 
+    A non-zero diagonal stays in the graphs as self-loops, which the curvature functions drop.
+    :func:`hyphi.modeling.windowing.build_graphs_from_matrices` keeps the sign of the entries, leaves
+    the diagonal out and takes a sequence of matrices only.
+
     """
+    connectivity_matrix = np.asarray(connectivity_matrix)
+    if connectivity_matrix.ndim not in (_SINGLE_WINDOW_NDIM, _SINGLE_WINDOW_NDIM + 1):
+        raise ValueError(
+            f"connectivity must be (nodes, nodes) or (windows, nodes, nodes), got shape {connectivity_matrix.shape}."
+        )
     if connectivity_matrix.ndim == _SINGLE_WINDOW_NDIM:
         connectivity_matrix = connectivity_matrix[np.newaxis, :, :]
 
@@ -111,8 +120,7 @@ def remove_self_loops_copy(G: nx.Graph) -> nx.Graph:
     """
     Return a copy of ``G`` with all self-loops removed.
 
-    Leaves the input graph untouched.  Useful before plotting or graph-metric
-    computation, where self-loops distort layouts and clustering estimates.
+    The input graph is not changed.
     """
     H = G.copy()
     H.remove_edges_from(nx.selfloop_edges(H))
@@ -133,7 +141,12 @@ def prune_graph_by_weight(
         Weighted graph.
     threshold : float
         Edges with ``data["weight"] < threshold`` are dropped; edges at the
-        threshold are kept (``>=``).
+        threshold are kept (``>=``). An edge without a ``"weight"`` attribute counts
+        as weight 0 here. ``compute_afrc`` with area faces and ``compute_orc`` with
+        ``"inverse"`` or ``"neglog"`` lengths read a missing weight as 1, and
+        ``compute_frc(method="1d")``, ``compute_afrc(face_weight="unit")`` and
+        ``compute_orc(metric="raw")`` raise ``KeyError: 'weight'`` unless no edge of
+        the graph has a weight.
     keep_all_nodes : bool
         If True, all original nodes are carried over even when they end up
         isolated.  If False (default), isolates resulting from pruning are
@@ -171,9 +184,8 @@ def summarize_network(
     """
     Compute descriptive statistics of a (possibly weighted) graph.
 
-    Collects a fixed set of diagnostics useful for sanity-checking a network
-    built from a connectivity matrix: node/edge counts, weight distribution,
-    top/bottom nodes by degree, self-loops, isolates, connectivity, clustering.
+    Node and edge counts, weight distribution, top and bottom nodes by degree, self-loops, isolates,
+    components and clustering.
 
     Parameters
     ----------
@@ -194,7 +206,7 @@ def summarize_network(
         ``weight_stats``, ``is_complete``, ``top_degree``, ``bottom_degree``,
         ``top_weighted_degree``, ``n_self_loops``, ``n_isolates``,
         ``connected``, ``n_components``, ``largest_component_size``,
-        ``component_sizes`` (first ``show_n``), and — for undirected graphs —
+        ``component_sizes`` (first ``show_n``), and for undirected graphs
         ``top_triangles``, ``avg_clustering_unweighted``, ``avg_clustering_weighted``.
 
     """

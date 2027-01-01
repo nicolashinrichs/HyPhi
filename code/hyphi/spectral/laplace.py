@@ -1,9 +1,4 @@
-"""
-Graph Laplacian and eigenvalue helpers for the spectral diffusion / GDD analyses.
-
-Pure NumPy; only depends on ``matplotlib`` for the optional plot inside
-:func:`eigen_in_time`.
-"""
+"""Graph Laplacian and its eigenvalues."""
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -67,11 +62,8 @@ def eigen_in_time(matrices: np.ndarray, plot=False, fs=1):
         connectivity, or Fiedler value lambda_2).
     gaps : np.ndarray
         The eigengap ``lambda_3 - lambda_2 = eigenvalues[2] - eigenvalues[1]`` for each matrix
-        (non-negative). This is the gap *above* the Fiedler value, an indicator of how cleanly the
-        network separates into communities over time; it is informative and non-redundant, unlike the
-        former ``eigenvalues[0] - eigenvalues[1]`` which (since the smallest Laplacian eigenvalue is
-        always 0) was just the negated Fiedler value (resolves issue #70). NaN where a matrix has
-        fewer than three nodes (no lambda_3).
+        (non-negative), which says how clearly the network separates into communities. NaN where a
+        matrix has fewer than three nodes.
 
     Notes
     -----

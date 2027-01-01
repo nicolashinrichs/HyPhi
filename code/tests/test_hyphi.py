@@ -1,4 +1,4 @@
-"""End-to-end smoke tests: density estimation and the FRC-entropy pipeline."""
+"""Density estimation, and the way from small-world graphs to entropies."""
 
 # %% Import
 import numpy as np
@@ -38,12 +38,9 @@ def test_fit_kde_isj_recovers_normal_density(gaussian_sample):
 
 
 def test_sw_frc_entropy_pipeline():
-    """The small-world graphs -> FRC -> entropy chain runs end to end at toy scale."""
-    # Same chain as the Nature methods pipeline; gen_nature_sw() runs it at
-    # full size (1000 nodes, 100 graphs) in minutes. Rewiring probabilities in
-    # [0.1, 1]: near-lattice graphs (p ~ 1e-4) have almost constant curvature,
-    # where the ISJ bandwidth solver is known to fail (the degenerate-entropy
-    # safeguard is tracked in issue #28).
+    """Small-world graphs, Forman-Ricci curvature and entropy on small graphs."""
+    # gen_nature_sw() builds such a series with 100 graphs of 1000 nodes. The rewiring probabilities lie
+    # in [0.1, 1], because the bandwidth selection ISJ fails on graphs close to a lattice (issue #28).
     pt_nat, graphs = gen_tv_sw(100, 10, 10, -1, 0)
     assert len(graphs) == len(pt_nat)
 
@@ -57,9 +54,7 @@ def test_sw_frc_entropy_pipeline():
 
 
 def test_ordered_lattice_entropy_reads_minimum():
-    """Issue #28: at p = 1e-4 the graphs are pure ring lattices (one FRC value). The dither turns
-    that constant distribution into a unit-width uniform, so the entropy reads ~0 (minimum, the
-    ordered end) instead of raising on the KDE bandwidth selection or returning -inf."""
+    """At p = 1e-4 the graphs are ring lattices with one curvature value, and the entropy is about 0 (issue #28)."""
     _, graphs = gen_tv_sw(100, 10, 3, -4, -4)
     curvature_graphs = compute_frc_vec(graphs)
     assert all(np.unique(extract_curvatures(g)).size == 1 for g in curvature_graphs)

@@ -36,6 +36,19 @@ jobs:
         with:
           python-version: "3.12"
 
+      # PyPI shows the README but serves no file of the repository, so the relative image paths and
+      # links become addresses of the files at this tag. Only this checkout changes; nothing is committed.
+      - name: Point the README images and links at this tag
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          sed -i "s#=\"docs/assets/#=\"https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${TAG}/docs/assets/#g" README.md
+          sed -i -E "s,(\]\(|href=\")([A-Za-z][A-Za-z0-9_./-]*)([\"#)]),\1https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/\2\3,g" README.md
+          if grep -nE '="docs/assets/|(\]\(|href=")[A-Za-z][A-Za-z0-9_./-]*["#)]' README.md; then
+            echo "::error::a relative path is left in the README"
+            exit 1
+          fi
+
       - name: Build the sdist and wheel
         run: uv build
 

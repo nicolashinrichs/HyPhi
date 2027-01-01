@@ -1,9 +1,4 @@
-"""Tests for the HyPyP / MNE preprocessing adapter.
-
-Checks that a preprocessed, band-limited signal (a plain array or an MNE Epochs object) flows
-through epochs_to_phase into a (n_channels, n_times) phase array, and through
-epochs_to_plv_graphs into a sliding-window PLV graph series.
-"""
+"""Tests for epochs_to_phase and epochs_to_plv_graphs, with arrays and with MNE Epochs."""
 
 # %% Import
 import logging
@@ -58,12 +53,12 @@ class TestEpochsToPhase:
         assert phase.shape == (4, 3 * 512)
 
     def test_3d_phase_is_per_epoch_not_joined(self):
-        """3D phase is computed PER EPOCH (no Hilbert across joins): a join-then-Hilbert differs."""
+        """The phase of epochs is computed per epoch, not over their joins."""
         epoched = np.stack([_narrowband_signal(seed=s) for s in range(3)])  # (3, 4, 512)
         out = epochs_to_phase(epoched)
         per_epoch = np.concatenate([np.angle(hilbert(epoched[e], axis=-1)) for e in range(3)], axis=-1)
         np.testing.assert_allclose(out, per_epoch)
-        # One Hilbert over the flattened signal would smear the epoch joins -> different result.
+        # one transform over the joined signal gives another result
         joined = np.angle(hilbert(np.concatenate(list(epoched), axis=-1), axis=-1))
         assert not np.allclose(out, joined)
 
@@ -78,7 +73,7 @@ class TestEpochsToPhase:
 
 
 class TestMNEAdapter:
-    """The adapter accepts an MNE Epochs object and drives the full PLV-graph path."""
+    """Both functions take an MNE Epochs object."""
 
     def _epochs(self):
         mne = pytest.importorskip("mne")
@@ -94,25 +89,23 @@ class TestMNEAdapter:
         assert np.all(np.isfinite(phase))
 
     def test_epochs_to_plv_graphs(self):
-        """The plug-and-play path returns one PLV graph per window; nodes = n_channels, weights in [0, 1]."""
+        """One PLV graph per window, with one node per channel and weights in [0, 1]."""
         graphs = epochs_to_plv_graphs(self._epochs(), win_size=128, win_stride=64)
         assert len(graphs) > 0
         for graph in graphs:
             assert isinstance(graph, nx.Graph)
             assert graph.number_of_nodes() == 6
-            # PLV weights are in [0, 1]; assert it so a refactor that drops/renames the weight
-            # attribute (which downstream curvature keys on) cannot pass vacuously.
             weights = [data["weight"] for _, _, data in graph.edges(data=True)]
             assert weights
             assert all(-_PLV_TOL <= w <= 1 + _PLV_TOL for w in weights)
 
 
 class TestEpochWindowing:
-    """epochs_to_plv_graphs windows WITHIN each epoch, so no PLV window straddles an epoch join."""
+    """The windows of epochs_to_plv_graphs lie within the epochs."""
 
     def test_windows_do_not_straddle_epoch_joins(self):
         """Phase-locked channels with an alternating cross-epoch lag give PLV ~ 1.0 in every window."""
-        # Pre-fix, windows straddling a join mixed the 0/pi lag and read a spurious ~0.0.
+        # A window over a join would mix the lags 0 and pi and give about 0.
         fs, n_times = 128.0, 256
         t = np.arange(n_times) / fs
         epochs = []
@@ -122,19 +115,17 @@ class TestEpochWindowing:
         epoched = np.stack(epochs)  # (5, 2, 256)
         graphs = epochs_to_plv_graphs(epoched, win_size=128, win_stride=64)
         weights = [data["weight"] for g in graphs for _, _, data in g.edges(data=True)]
-        # 5 epochs x 3 windows each (256 samples, win=128, stride=64): a skip/duplicate-epoch bug
-        # would change this count.
+        # 5 epochs x 3 windows (256 samples, win=128, stride=64)
         assert len(graphs) == 5 * 3
-        # Within every epoch the two channels are perfectly phase-locked -> PLV ~ 1.0 everywhere.
         assert all(w > _PLV_LOCKED_MIN for w in weights)
 
     def test_matches_per_epoch_reference(self):
-        """3D output equals per-epoch sliding_window_plv concatenated in order (kills skip/reorder bugs)."""
+        """The graphs are those of sliding_window_plv on each epoch, in order."""
         fs, n_times, freq = 128.0, 256, 10.0
         t = np.arange(n_times) / fs
         epochs = []
         for s in range(4):
-            jitter = np.random.default_rng(s)  # distinct per epoch -> distinct PLV pattern
+            jitter = np.random.default_rng(s)  # another pattern in every epoch
             ch0 = np.cos(2 * np.pi * freq * t)
             ch1 = np.cos(2 * np.pi * freq * t + 0.5 * jitter.standard_normal(n_times))
             ch2 = np.cos(2 * np.pi * freq * t + 1.0 * jitter.standard_normal(n_times))
@@ -151,7 +142,7 @@ class TestEpochWindowing:
             np.testing.assert_allclose(gw, ew, atol=1e-12)
 
     def test_win_size_exceeding_epoch_warns(self, caplog):
-        """If win_size exceeds the epoch length, no window fits within an epoch -> warn, not silent."""
+        """A window longer than an epoch gives a warning."""
         epoched = np.stack([_narrowband_signal(n_channels=3, n_times=64, seed=s) for s in range(2)])
         with caplog.at_level(logging.WARNING):
             graphs = epochs_to_plv_graphs(epoched, win_size=128, win_stride=64)
@@ -159,7 +150,7 @@ class TestEpochWindowing:
         assert "exceeds the epoch length" in caplog.text
 
     def test_rejects_more_channels_than_times(self):
-        """A window/epoch with more channels than time samples is rejected loudly (no silent transpose)."""
+        """More channels than samples in a window are refused."""
         epoched = np.stack([_narrowband_signal(n_channels=64, n_times=40, seed=s) for s in range(2)])  # (2,64,40)
         with pytest.raises(ValueError, match="more channels"):
             epochs_to_plv_graphs(epoched, win_size=20, win_stride=10)

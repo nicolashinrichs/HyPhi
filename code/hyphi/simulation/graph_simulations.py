@@ -1,12 +1,9 @@
 """
-Watts-Strogatz small-world graph generators for ground-truth benchmarks.
+Watts-Strogatz small-world graphs.
 
-Builds static and time-varying small-world graphs by sweeping the Watts-Strogatz rewiring
-probability, which carries a network from a regular lattice to a random graph through a
-small-world regime. These series give HyPhi a controlled setting whose structural transition
-is known, so the curvature-entropy detector can be validated against it. ``gen_tv_sw`` and
-``gen_tv_weighted_sw`` produce time-varying (unweighted and weighted) series, and the
-package also ships fixed-parameter presets of those generators.
+Raising the rewiring probability takes a graph from a regular lattice through the small-world regime to a
+random graph. ``gen_tv_sw`` and ``gen_tv_weighted_sw`` build such a series of unweighted or weighted
+graphs, and two functions build it with fixed parameters.
 """
 
 # %% Import
@@ -158,9 +155,9 @@ def gen_tv_sw(n: int, k: int, trez: int, minpow: float | int, maxpow: float | in
 
 def gen_nature_sw(seed_val: int = 42):
     """
-    Generate the fixed-parameter unweighted small-world series preset.
+    Generate the unweighted small-world series with fixed parameters.
 
-    Convenience wrapper around :func:`gen_tv_sw` with the preset parameters
+    Calls :func:`gen_tv_sw` with
     ``n=1000``, ``k=50``, ``trez=100``, ``minpow=-4``, ``maxpow=0``.
 
     Parameters
@@ -179,9 +176,9 @@ def gen_nature_sw(seed_val: int = 42):
 
 def gen_neureps_wsw(seed_val: int = 42):
     """
-    Generate the fixed-parameter weighted small-world series preset.
+    Generate the weighted small-world series with fixed parameters.
 
-    Convenience wrapper around :func:`gen_tv_weighted_sw` with the preset parameters
+    Calls :func:`gen_tv_weighted_sw` with
     ``n=1000``, ``k=50``, ``epsilon=1.0``, ``trez=100``, ``minpow=-4``, ``maxpow=0``.
 
     Parameters

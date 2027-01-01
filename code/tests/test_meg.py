@@ -1,8 +1,5 @@
 """
-Tests for the MEG module.
-
-Checks FIF reading, the sensor-space PLV path (reusing the shared adapter), the volume-conduction
-robust wPLI connectivity, and the end-to-end path from MEG to a curvature-entropy series.
+Tests for the MEG module: FIF input, PLV graphs, wPLI, and the way to curvature entropies.
 """
 
 # %% Import
@@ -38,7 +35,7 @@ class TestLoadFif:
 
 
 class TestMEGPLV:
-    """meg_to_plv_graphs reuses the shared phase-to-PLV adapter."""
+    """meg_to_plv_graphs gives PLV graphs as for EEG."""
 
     def test_returns_graphs(self):
         """A MEG recording yields one PLV graph per window with n_channels nodes."""
@@ -71,7 +68,7 @@ class TestWindowedWPLI:
             windowed_wpli(np.zeros((2, 3, 4)), win_size=2, win_stride=1)
 
     def test_suppresses_zero_lag_coupling(self):
-        """Suppress zero-lag (volume-conduction) coupling but keep a genuine phase lag, wPLI's defining property."""
+        """wPLI is about 0 at zero lag and high for a constant phase lag."""
         fs, n = 200.0, 800
         t = np.arange(n) / fs
         x = np.cos(2 * np.pi * 10 * t)
@@ -82,21 +79,21 @@ class TestWindowedWPLI:
         assert w_lag[0, 0, 1] > preserved_min
 
     def test_rejects_dead_channel(self):
-        """A constant (dead/saturated) sensor produces spurious wPLI (the constant cancels), so reject it."""
+        """A constant sensor is refused, because its wPLI would not be zero."""
         signal = np.random.default_rng(0).standard_normal((4, 400))
         signal[2, :] = 3.0  # a sensor railed at a nonzero constant
         with pytest.raises(ValueError, match="constant"):
             windowed_wpli(signal, win_size=200, win_stride=100)
 
     def test_rejects_nonfinite_input(self):
-        """inf/NaN in the input is rejected with a clear error (not silently zeroed by the divide guard)."""
+        """NaN or infinite input is refused."""
         signal = np.random.default_rng(0).standard_normal((4, 300))
         signal[0, 10] = np.inf
         with pytest.raises(ValueError, match="inf or NaN"):
             windowed_wpli(signal, win_size=100, win_stride=50)
 
     def test_rejects_overflowing_amplitude(self):
-        """A finite-but-extreme amplitude that overflows the cross-spectrum is rejected loudly, not a silent NaN."""
+        """An amplitude that overflows in the cross-spectrum is refused."""
         signal = np.random.default_rng(0).standard_normal((3, 400)) * 1e200
         with pytest.raises(ValueError, match="overflowed"):
             windowed_wpli(signal, win_size=200, win_stride=100)
@@ -106,7 +103,7 @@ class TestWindowedWPLI:
         [(1, 1, "at least 2"), (500, 50, "exceeds the series length"), (100, 0, "win_stride must be at least 1")],
     )
     def test_rejects_bad_window_params(self, win_size, win_stride, match):
-        """Out-of-range win_size/win_stride raise clear errors, not opaque failures."""
+        """win_size and win_stride outside their range raise a ValueError."""
         signal = np.random.default_rng(0).standard_normal((4, 400))
         with pytest.raises(ValueError, match=match):
             windowed_wpli(signal, win_size=win_size, win_stride=win_stride)

@@ -1,20 +1,11 @@
-// nanobind bindings for the HyPhi native curvature core (module: hyphi_native).
+// nanobind bindings of the hyphi_native extension.
 //
-// NumPy arrays cross the boundary zero-copy on input (nb::ndarray, buffer / DLPack
-// protocol): inputs are constrained to contiguous CPU arrays of fixed dtype (int32
-// endpoints, float64 weights). The output float64 array owns C++-allocated memory
-// through an nb::capsule deleter (the nanobind ownership rule: never return a view
-// of freed storage; always attach an owner). See NATIVE_BACKEND_DESIGN.md.
-//
-// Public surface (the frozen native interface):
 //   has_cuda() -> bool
 //   has_metal() -> bool
 //   forman_1d(n_nodes, ei, ej, we, device="cpu") -> float64[E]
 //
-// PRECISION REGIME: CPU/CUDA float64 (exact parity, ~1e-13 vs the reference);
-// Metal float32 (~1e-6 relative). The dispatcher raises on a device that was not
-// compiled in or whose accelerator is absent; the Python wrapper
-// (hyphi.backends.NativeExtBackend) catches and falls back to CPU.
+// NumPy arrays come in without a copy. The output array owns its memory through an
+// nb::capsule, which frees it when the array expires.
 
 #include <cmath>
 #include <cstdint>
@@ -34,13 +25,11 @@ using namespace hyphi_native;
 
 namespace {
 
-// Contiguous CPU input arrays, validated at the boundary (dtype + layout fixed by
-// the type so nanobind rejects a mismatched array before we touch its data).
+// Contiguous CPU input arrays; nanobind rejects another dtype or layout.
 using EdgeIdx = nb::ndarray<const std::int32_t, nb::ndim<1>, nb::c_contig, nb::device::cpu>;
 using EdgeW = nb::ndarray<const double, nb::ndim<1>, nb::c_contig, nb::device::cpu>;
 
-// Move a std::vector into a NumPy array that owns it via a capsule deleter, so the
-// returned array stays valid after this function returns (ownership rule above).
+// Move a std::vector into a NumPy array that owns it.
 nb::ndarray<nb::numpy, double> own1d(std::vector<double>&& v) {
     const std::size_t n = v.size();
     auto* held = new std::vector<double>(std::move(v));
@@ -64,9 +53,7 @@ nb::object py_forman_1d(int n_nodes, EdgeIdx ei, EdgeIdx ej, EdgeW we,
         throw std::invalid_argument("forman_1d: n_nodes must be non-negative");
     }
 
-    // Validate at the boundary so every device (CPU, CUDA, Metal) shares one
-    // contract. The CPU core checks these, but the GPU kernels do not, and an
-    // out-of-range index is an out-of-bounds device write, not a clean error.
+    // The GPU kernels do not check their input, so it is checked here for every device.
     const std::int32_t* ei_p = ei.data();
     const std::int32_t* ej_p = ej.data();
     const double* we_p = we.data();
@@ -101,18 +88,15 @@ nb::object py_forman_1d(int n_nodes, EdgeIdx ei, EdgeIdx ej, EdgeW we,
 }  // namespace
 
 NB_MODULE(hyphi_native, m) {
-    m.doc() = "HyPhi native 1d Forman-Ricci curvature core (CPU float64 reference; "
-              "optional CUDA float64 and Metal float32 paths). See "
-              "NATIVE_BACKEND_DESIGN.md.";
+    m.doc() = "1d Forman-Ricci curvature for HyPhi: CPU in float64, optionally CUDA "
+              "in float64 and Metal in float32.";
     m.attr("__core_version__") = "0.1.0";
 
     m.def("has_cuda", &has_cuda,
-          "True iff the optional CUDA path was compiled in (HYPHI_NATIVE_CUDA). This "
-          "is a compile-time flag, not a runtime device probe.");
+          "Whether the CUDA entry was compiled in (HYPHI_NATIVE_CUDA).");
 
     m.def("has_metal", &has_metal,
-          "True iff the optional Metal path was compiled in (HYPHI_NATIVE_METAL). This "
-          "is a compile-time flag, not a runtime device probe.");
+          "Whether the Metal entry was compiled in (HYPHI_NATIVE_METAL).");
 
     m.def("forman_1d", &py_forman_1d, nb::arg("n_nodes"), nb::arg("ei"), nb::arg("ej"),
           nb::arg("we"), nb::arg("device") = "cpu",
@@ -126,10 +110,9 @@ NB_MODULE(hyphi_native, m) {
           "we : float64 ndarray, shape (E,), C-contiguous, CPU\n"
           "    Strictly positive edge weights.\n"
           "device : {'cpu', 'cuda', 'metal'}, default 'cpu'\n"
-          "    Compute device. 'cpu' and 'cuda' compute in float64 (exact parity with "
-          "the GraphRicciCurvature reference, ~1e-13); 'metal' computes in float32 "
-          "(~1e-6 relative). A device not compiled in, or absent at runtime, raises a "
-          "RuntimeError so the Python wrapper can fall back to CPU.\n\n"
+          "    'cpu' and 'cuda' compute in float64, 'metal' in float32 (relative error "
+          "~1e-6). A device that is not compiled in or not present raises a "
+          "RuntimeError.\n\n"
           "Returns\n"
           "-------\n"
           "float64 ndarray, shape (E,)\n"

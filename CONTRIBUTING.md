@@ -32,7 +32,21 @@ uv sync --extra develop --extra notebook
 
 *(leave out the `--extra notebook` flag, if not required)*
 
+Use `--extra develop` to install development dependencies (e.g., testing, linting) and `--extra notebook` to install `Jupyter`|`marimo`-related dependencies for running the notebook in the `tutorials` directory.
+
 Add `--extra experiments` if you plan to run anything under `experiments/scripts/`.
+
+To check that the package is installed correctly, you can run:
+
+```shell
+uv pip list | grep hyphi
+```
+
+For convenience, you can also use the `Makefile` targets. To get an overview run:
+
+```shell
+make
+```
 
 ### Create a feature branch
 
@@ -246,7 +260,7 @@ make test
 Or run pytest directly:
 
 ```shell
-uv run --extra develop pytest code/tests --cov-report=html -v
+uv run --extra develop pytest code/tests --cov=hyphi --cov-report=html -v
 ```
 
 To run only a specific test file:
@@ -271,22 +285,20 @@ Run `make format`, `make lint`, and `make typecheck` (or for all shortly: `make 
 
 ## Docstrings
 
-NumPy style.  Match the terse register already in the codebase:
+NumPy style, and short:
 
-- One-liner when the function name + signature already make the behaviour obvious
-  (`compute_global_efficiency` is a good example in `hyphi/benchmarks.py`).
-- Full block with `Parameters` / `Returns` only when there are non-obvious shapes,
-  parameter semantics, or edge cases (`hyphi/null_models.py:phase_randomize` is the
-  reference for full blocks).
+- One line when the name and the signature say what the function does (for example
+  `compute_global_efficiency` in `hyphi/benchmarks.py`).
+- `Parameters` and `Returns` where shapes, parameters or special cases need an explanation
+  (for example `phase_randomize` in `hyphi/null_models.py`).
 - No `Examples` section unless the surrounding module already uses them.
 
 
 ## Running the tutorials
 
-Interactive walkthroughs live in `./tutorials/`. The quickstart is a
-[marimo](https://marimo.io/) notebook that runs the canonical workflow (config,
-adjacency loading, Forman-Ricci curvature, entropy, a network plot) on a small
-shipped Kuramoto connectome:
+The quickstart in `./tutorials/` is a [marimo](https://marimo.io/) notebook that runs the workflow (config,
+adjacency loading, Forman-Ricci curvature, entropy, a network plot) on a small shipped Kuramoto
+connectome:
 
 ```shell
 make tutorial
@@ -305,24 +317,49 @@ the dual-EEG pipeline and the Forman-Ricci examples.
 
 ## Configuration
 
-Two loaders, two scopes:
+There are two loaders:
 
-- `hyphi.configs.config` / `paths` / `params` — project-wide singleton populated from
-  `code/configs/*config.toml`.  Library code can read it without side effects.  Entry
-  points (`hyphi.main`, tutorial notebooks, experiment scripts) call `config.init()` once at
-  startup, which discovers and loads the config, resolves every path under `config.paths` to
-  an absolute path against the project root, configures logging, and prints the banner.
-  `config.init()` does NOT change the process working directory: anything read through
-  `config.paths` is already absolute, so it does not depend on the current directory.
-- `hyphi.io.load_config(path)` — per-file TOML loader for arbitrary user configs (e.g.
-  `experiments/configs/*.toml`).  Returns a plain dict and does NOT resolve paths, so the
-  relative `*_loc` entries in those per-experiment configs would otherwise be anchored on the
-  current directory.  The experiment scripts therefore wrap it with
-  `hyphi.configs.resolve_loc_paths(load_config(...))`, which rewrites every relative `*_loc`
-  value to an absolute path under the project root; the scripts are then robust to the launch
-  directory.  A new path-bearing config key should follow the `*_loc` naming so it is anchored too.
+- `hyphi.configs.config` holds the settings of the project (`config.paths`, `config.params`) from
+  `configs/*config.toml` at the project root. Scripts and notebooks call `config.init()` once at the
+  start, which loads the file, makes every path under `config.paths` absolute and configures logging. The
+  working directory does not change.
+- `hyphi.io.load_config(path)` reads any other TOML file (e.g. `experiments/configs/*.toml`) into a
+  dictionary and leaves its paths as they are. The experiment scripts call
+  `hyphi.configs.resolve_loc_paths(load_config(...))`, which makes every relative `*_loc` value an absolute
+  path under the project root. A new key that holds a path should end in `_loc`.
 
-Do not introduce a third loader.
+## Reproducibility
+
+`uv.lock` pins every dependency, so
+
+```shell
+uv sync
+```
+
+installs the same versions on every machine. `GraphRicciCurvature` is also pinned to an exact version in
+`pyproject.toml`, because another version can change the curvature values. Run `uv lock` after changing a
+dependency.
+
+Random functions take a seed. The pipeline (`python -m hyphi.main` or `make pipeline`) writes an
+`environment.json` beside its results, with the Python version, the platform, the versions of `hyphi` and
+of the numerical libraries, and the arguments of the run.
+
+## Images of the README and the documentation
+
+The images under `docs/assets/` are drawn by `scripts/readme_assets.py` with the functions of
+`hyphi.viz`, from the simulated recording of the README example (seed 0). Every image exists for a
+light and for a dark page; the README picks one with `prefers-color-scheme`, and the documentation
+shows the light one. After a change to `hyphi.viz` or to the example, draw them again, look at them
+and commit them with the change:
+
+```shell
+make assets
+```
+
+Two runs on one machine give the same files. The committed files are set in Arial; where it is not
+installed, `hyphi.viz.rc_params` names the family that is used in its place. `code/tests/test_readme_assets.py`
+checks that both variants of every image are written and differ in colour only, and that the README
+shows each of them with a text alternative.
 
 ## Tests
 
@@ -330,8 +367,8 @@ Do not introduce a third loader.
 make test
 ```
 
-Tests live in `code/tests/`; shared fixtures go in `code/tests/conftest.py`.  New code
-should ship with a corresponding `test_<module>.py`.
+Tests are in `code/tests/`, shared fixtures in `code/tests/conftest.py`. New code needs a
+`test_<module>.py`.
 
 ## Versioning
 
@@ -342,14 +379,19 @@ uv run bumpver update --patch --no-fetch --dry   # preview
 uv run bumpver update --patch                    # actually bump
 ```
 
-The patterns in `[tool.bumpver.file_patterns]` keep `pyproject.toml`, the README badge and
-citation, and `CITATION.cff` in sync.
+The patterns in `[tool.bumpver.file_patterns]` keep `pyproject.toml`, the README citation and
+`CITATION.cff` in sync. Run `uv lock` afterwards, which writes the new version into `uv.lock`, and set
+`date-released` in `CITATION.cff` by hand.
+
+PyPI shows the README but serves none of the repository's files, so the release workflow points the
+image paths and the links of the README at the files of the release tag before it builds the package.
+The change is made in the workflow's checkout only and is not committed.
 
 ## Pull request checklist
 
 - `make check` clean
 - `make test` green
-- `make tutorial` still executes the quickstart notebook end-to-end
+- The quickstart notebook still runs end-to-end (`make tutorial` opens it in the marimo editor)
 - Public API additions appear in the relevant submodule `__all__`
 - Docstrings present on new public functions
 - No new TODO / FIXME comments without a tracked issue

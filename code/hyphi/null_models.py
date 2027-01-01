@@ -1,24 +1,16 @@
 """
-Null-model / surrogate generators for HyPhi.
+Null models for hyperscanning data.
 
-Three families of controls matched to the reviewer's request (2026-04):
+Three families of controls:
 
-1. **Signal-level surrogates** — amplitude-preserving phase randomization and
-   channel-wise circular time-shift.  Preserve each channel's spectral /
-   autocorrelation structure while destroying cross-channel / cross-brain
-   phase alignment.  Use these when raw phase/signal is available (simulation
-   path).
-2. **Dyad-level surrogates** — subject swapping across dyads and dyad-label
-   shuffling.  Break the real dyadic pairing / assignment to produce a
-   pseudo-dyad null.  Use these to show curvature effects reflect genuine
-   inter-brain coupling, not within-brain structure.
-3. **Condition-level surrogates** — within-dyad, trial-level condition-label
-   shuffle.  Remove the condition signal while preserving dyad- and
-   trial-level structure.  Matches the permutation scheme in
+1. Signals: phase randomization and circular time shift of each channel. Both keep the spectrum
+   and the autocorrelation of every channel and remove the alignment between channels.
+2. Dyads: exchange of the second subject between dyads, and shuffled dyad labels. They remove the
+   real pairing and keep the structure within each brain.
+3. Conditions: condition labels shuffled within each dyad, trial by trial, as in
    :func:`hyphi.stats.hierarchical_permutation_test`.
 
-Every generator accepts an optional :class:`numpy.random.Generator` so runs
-are reproducible from a seed.
+Every function takes a :class:`numpy.random.Generator`.
 
 Years: 2026
 """
@@ -34,7 +26,7 @@ import numpy as np
 # %% Set global vars & paths >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o
 logger = logging.getLogger(__name__)
 
-# A derangement / cross-dyad swap is only defined with at least this many elements.
+# A derangement needs at least this many elements.
 _MIN_FOR_DERANGEMENT = 2
 
 __all__ = [
@@ -58,9 +50,17 @@ def _as_rng(rng: np.random.Generator | None) -> np.random.Generator:
     return rng if rng is not None else np.random.default_rng()
 
 
+def _as_channels(signal: np.ndarray) -> tuple[np.ndarray, bool]:
+    """Return the signal as ``(n_channels, T)`` and whether it came in as ``(T,)``."""
+    arr = np.asarray(signal)
+    if arr.ndim not in (1, 2):
+        raise ValueError(f"signal must have shape (T,) or (n_channels, T), got {arr.shape}.")
+    return (arr[np.newaxis, :], True) if arr.ndim == 1 else (arr, False)
+
+
 def _random_derangement(n: int, rng: np.random.Generator, max_tries: int = 100) -> np.ndarray:
     """
-    Random derangement of ``[0, n)`` — a permutation with no fixed points.
+    Random derangement of ``[0, n)``, a permutation without fixed points.
 
     For ``n < 2`` no derangement exists, so the identity ``arange(n)`` is returned (``[]`` or ``[0]``).
     """
@@ -71,9 +71,7 @@ def _random_derangement(n: int, rng: np.random.Generator, max_tries: int = 100) 
         perm = rng.permutation(n)
         if not np.any(perm == base):
             return perm
-    # Rejection sampling exhausted. Fall back to a deterministic rotation and warn: the
-    # rotation is a valid derangement but not a uniformly random one, so the resulting null
-    # is slightly biased. In practice this only triggers for pathologically small n.
+    # No derangement was drawn. A rotation is one, but not a random one, hence the warning.
     logger.warning(
         "_random_derangement: no random derangement found in %d tries for n=%d; "
         "falling back to a deterministic rotation (surrogate not uniformly random).",
@@ -93,11 +91,14 @@ def phase_randomize(
     rng: np.random.Generator | None = None,
 ) -> np.ndarray:
     """
-    Amplitude-preserving phase-randomization surrogate (Prichard & Theiler, 1994).
+    Phase-randomization surrogate, drawn for each channel on its own (Theiler et al., 1992).
 
-    Randomises the Fourier phases channel-wise while preserving each channel's
-    power spectrum.  Destroys cross-channel / cross-brain phase relationships
-    and any temporal structure that depends on phase.
+    Randomises the Fourier phases of each channel independently and keeps its amplitude
+    spectrum, hence its power spectrum and autocorrelation. The distribution of the sample
+    values is not kept, and all cross-channel structure is lost, within one brain as well as
+    between brains. The multivariate surrogate of Prichard and Theiler (1994), which adds the same
+    phases to all channels and keeps their cross-correlations, is not implemented. A signal of
+    fewer than three samples comes back unchanged.
 
     Parameters
     ----------
@@ -111,10 +112,17 @@ def phase_randomize(
     np.ndarray
         Surrogate with the input's shape and power spectrum.
 
+    References
+    ----------
+    Theiler, J., Eubank, S., Longtin, A., Galdrikian, B. and Farmer, J. D. (1992). Testing for
+    nonlinearity in time series: the method of surrogate data. Physica D 58, 77-94.
+
+    Prichard, D. and Theiler, J. (1994). Generating surrogate data for time series with several
+    simultaneously measured variables. Physical Review Letters 73, 951.
+
     """
     rng = _as_rng(rng)
-    one_d = signal.ndim == 1
-    arr = signal[np.newaxis, :] if one_d else signal
+    arr, one_d = _as_channels(signal)
     n_channels, T = arr.shape
 
     out = np.empty_like(arr, dtype=float)
@@ -122,9 +130,7 @@ def phase_randomize(
         fft_vals = np.fft.rfft(arr[ch])
         amp = np.abs(fft_vals)
         random_phases = rng.uniform(0.0, 2 * np.pi, size=len(fft_vals))
-        # Preserve the DC (and, for even T, Nyquist) coefficient verbatim, sign included: these are
-        # real, so their angle is 0 or pi. Using np.angle (not 0.0) keeps a negative mean negative;
-        # forcing the phase to 0 would flip the sign of any negative-mean / negative-Nyquist channel.
+        # The mean (and for even T the Nyquist) coefficient is real, and np.angle keeps its sign.
         random_phases[0] = np.angle(fft_vals[0])
         if T % 2 == 0:
             random_phases[-1] = np.angle(fft_vals[-1])
@@ -142,8 +148,8 @@ def circular_time_shift(
     Channel-wise circular time-shift surrogate.
 
     Each channel is rotated by a random offset in
-    ``[min_shift, T - min_shift)``.  Preserves each channel's autocorrelation
-    and amplitude distribution but destroys cross-channel temporal alignment.
+    ``[min_shift, T - min_shift)``. This keeps the autocorrelation and the amplitude
+    distribution of each channel and removes the alignment between channels.
 
     Parameters
     ----------
@@ -161,8 +167,7 @@ def circular_time_shift(
 
     """
     rng = _as_rng(rng)
-    one_d = signal.ndim == 1
-    arr = signal[np.newaxis, :] if one_d else signal
+    arr, one_d = _as_channels(signal)
     n_channels, T = arr.shape
     if 2 * min_shift >= T:
         raise ValueError(f"Signal length {T} too short for min_shift={min_shift}.")
@@ -185,11 +190,10 @@ def dyad_subject_swap(
     rng: np.random.Generator | None = None,
 ) -> np.ndarray:
     """
-    Generate pseudo-dyads by deranging subject-B across real dyads.
+    Make pseudo-dyads by exchanging subject B between dyads.
 
-    The B-subject of each dyad is replaced by the B-subject of a different
-    dyad, chosen from a random derangement of dyad indices so no dyad keeps
-    its original pairing.
+    Subject B of each dyad is replaced by subject B of another dyad, after a random derangement of the
+    dyads, so no dyad keeps its pairing.
 
     Parameters
     ----------
@@ -202,7 +206,7 @@ def dyad_subject_swap(
     Returns
     -------
     np.ndarray
-        Same shape as input, with subject-B deranged.
+        Same shape as the input.
 
     """
     rng = _as_rng(rng)
@@ -224,11 +228,8 @@ def dyad_label_shuffle(
     """
     Shuffle dyad assignment across observations.
 
-    Returns a permutation of the input labels, preserving each dyad's total
-    count but breaking the observation → dyad association.  Useful as a
-    sanity null: a mixed-effects model with ``groups=shuffled_labels`` should
-    yield a near-zero group variance component, while the true labels should
-    not.
+    The number of observations per dyad stays the same. A mixed-effects model with
+    ``groups=shuffled_labels`` should give a group variance near zero.
 
     Parameters
     ----------
@@ -256,11 +257,8 @@ def condition_label_shuffle_within_dyad(
     """
     Shuffle condition labels within each dyad.
 
-    If ``trial_labels`` is provided, shuffling happens at the trial level:
-    all rows sharing a ``(dyad, trial)`` keep a single, jointly permuted
-    condition label — preserving the window-within-trial block structure,
-    as required by the hierarchical permutation scheme.  Otherwise labels
-    are permuted freely across all observations of each dyad.
+    With ``trial_labels`` all rows of a trial keep one label, as in the permutation test of
+    :mod:`hyphi.stats`. Otherwise the labels are permuted over all observations of each dyad.
 
     Parameters
     ----------
@@ -269,8 +267,7 @@ def condition_label_shuffle_within_dyad(
     dyad_labels : np.ndarray
         Per-observation dyad labels (same length).
     trial_labels : np.ndarray, optional
-        Per-observation trial ids (same length).  Strongly recommended for
-        windowed hyperscanning data.
+        Per-observation trial ids (same length). Use them for windowed data.
     rng : np.random.Generator, optional
         RNG.
 
@@ -297,8 +294,7 @@ def condition_label_shuffle_within_dyad(
         sub_cond = cond[mask]
         uniq_trials, first_idx = np.unique(sub_trials, return_index=True)
         trial_cond = sub_cond[first_idx]
-        # Each (dyad, trial) block must carry one condition; otherwise taking the first row's label
-        # would silently drop the others and not preserve the marginal condition counts.
+        # Each block of dyad and trial must have one condition.
         for t in uniq_trials:
             if np.unique(sub_cond[sub_trials == t]).size > 1:
                 msg = f"dyad {d} trial {t} has multiple conditions; each trial must carry exactly one."
@@ -358,11 +354,8 @@ def generate_surrogate_stack(
 # ---------------------
 # Intra-brain (single-graph) surrogates
 # ---------------------
-# The dyad-level surrogates above break a real dyadic pairing, so they need at least two brains.
-# For a single-brain (intra-brain) network there is no pairing to break; the appropriate null
-# keeps each node's degree (the connection budget) while randomising which nodes are connected.
-# These two generators provide that degree-matched null, so a curvature effect on one brain can
-# be tested against a null that controls for the degree sequence.
+# The network of one brain has no pairing to remove. These two functions keep the degree of every node
+# and randomise which nodes are connected.
 
 # A double-edge swap needs at least two edges to swap and four nodes to keep it simple.
 _MIN_SWAP_EDGES = 2
@@ -378,16 +371,16 @@ def degree_preserving_rewire(
     Degree-preserving edge-rewiring surrogate of a single graph.
 
     Randomises the topology by repeated double-edge swaps, which keep every node's degree
-    fixed. Operates on the connection structure (degree sequence); edge weights are not
-    preserved. Returns a copy; the input graph is untouched.
+    fixed. Operates on the connection structure (degree sequence) and does not handle edge
+    weights: an edge that is never swapped keeps its weight, and a new edge has none (see
+    :func:`hyphi.analyses.prune_graph_by_weight` for how the curvature functions read a missing
+    weight). To compare curvatures, remove the weights from the rewired graph and from the
+    original one. Returns a copy; the input graph is untouched.
 
-    Requires an undirected simple graph (``nx.Graph``); a directed or multigraph input is
-    rejected. Some degree sequences have a unique simple realisation (a complete or star
-    graph), so no rewiring is possible: the function then warns and returns an unrewired copy
-    rather than raising, and a permutation test against such a null has no power. Note also
-    that mean Forman-Ricci (1d) curvature is a function of the degree sequence alone, hence
-    invariant under this null; test a curvature-distribution statistic (e.g. entropy), not the
-    mean.
+    Needs an undirected simple graph (``nx.Graph``). A complete graph or a star has no other
+    graph with the same degrees; the function then warns and returns a copy. The mean of 1d
+    Forman-Ricci curvature depends on the degrees alone, so this null cannot test it; use a
+    statistic of the distribution, for example its entropy.
 
     Parameters
     ----------
@@ -396,7 +389,7 @@ def degree_preserving_rewire(
     n_swaps : int, optional
         Number of double-edge swaps to attempt. Defaults to ``10 * n_edges``.
     rng : np.random.Generator, optional
-        RNG; pass a seeded generator for reproducibility.
+        RNG.
 
     Returns
     -------
@@ -410,7 +403,7 @@ def degree_preserving_rewire(
     rewired = graph.copy()
     n_edges = rewired.number_of_edges()
     if n_edges < _MIN_SWAP_EDGES or rewired.number_of_nodes() < _MIN_SWAP_NODES:
-        # Too few edges or nodes for a valid double-edge swap; nothing to randomise.
+        # Too few edges or nodes for a swap.
         return rewired
     n_swaps = n_swaps if n_swaps is not None else 10 * n_edges
     seed = int(rng.integers(0, 2**32 - 1))
@@ -418,13 +411,8 @@ def degree_preserving_rewire(
     try:
         nx.double_edge_swap(rewired, nswap=n_swaps, max_tries=n_swaps * 10, seed=seed)
     except nx.NetworkXAlgorithmError:
-        # networkx raises NetworkXAlgorithmError for two reasons, distinguished by whether the
-        # edges actually changed: (1) edges UNCHANGED -- either genuine infeasibility (a complete
-        # or star graph has a unique simple realisation, so no valid swap exists; this includes the
-        # unthresholded complete PLV graph, HyPhi's default) OR a tiny dense graph whose few valid
-        # swaps were not landed within max_tries; either way the returned null is degenerate.
-        # (2) edges CHANGED -- max_tries was exhausted on a dense-but-rewireable graph after swaps
-        # were applied in place, so the graph IS a valid (if less mixed) null. Never crash.
+        # networkx raises this error when no swap exists (a complete graph or a star) or when max_tries
+        # runs out. In the second case some edges have been swapped and the graph can be used.
         if set(rewired.edges()) == original_edges:
             logger.warning(
                 "degree_preserving_rewire: no valid double-edge swap was found within the retry "
@@ -457,17 +445,15 @@ def configuration_model_null(
 
     Builds a new simple graph with approximately the same degree sequence as the input,
     randomising the edges. Self-loops and parallel edges from the multigraph construction are
-    removed, so the realised degree sequence falls below the target; on dense graphs the loss
-    can be substantial (for example more than 30% of edges on a near-complete graph). Operates
-    on the degree sequence; edge weights are not preserved. The original node identities are
-    preserved.
+    removed, so some degrees fall below those of the input; a near-complete graph can lose more
+    than 30% of its edges. The nodes keep their names, the edge weights are not kept.
 
     Parameters
     ----------
     graph : nx.Graph
         The single-brain connectivity graph.
     rng : np.random.Generator, optional
-        RNG; pass a seeded generator for reproducibility.
+        RNG.
 
     Returns
     -------
@@ -483,8 +469,7 @@ def configuration_model_null(
     multigraph = nx.configuration_model(degree_sequence, seed=seed)
     simple = nx.Graph(multigraph)  # collapse parallel edges
     simple.remove_edges_from(nx.selfloop_edges(simple))
-    # configuration_model labels nodes 0..n-1 by degree-sequence position; map back to the
-    # input node identities so the null shares the original node set.
+    # configuration_model numbers the nodes; give them their names back.
     return nx.relabel_nodes(simple, dict(enumerate(nodes)))
 
 

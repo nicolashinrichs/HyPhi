@@ -71,19 +71,18 @@ class TestAugmentedFormanRicci:
     """Known-answer tests for Augmented Forman-Ricci curvature."""
 
     def test_afrc_complete_graph(self, complete_graph_k5):
-        """AFRC on K_5 — verify it runs and produces edge attributes."""
+        """AFRC on K_5: every edge lies on 3 triangles, so 4 - 4 - 4 + 3 * 3 = 5."""
         G = compute_afrc(complete_graph_k5)
         curvatures = extract_curvatures(G, curvature="formanCurvature")
         assert len(curvatures) == 10
-        # AFRC on K_5: all edges have identical curvature by symmetry
-        assert np.std(curvatures) < 1e-10
+        np.testing.assert_allclose(curvatures, 5.0, rtol=0, atol=1e-10)
 
     def test_afrc_ring_lattice(self, ring_lattice_c10):
-        """AFRC on C_10 — all edges should yield identical curvature."""
+        """AFRC on C_10: no triangle, so 4 - 2 - 2 = 0 on every edge."""
         G = compute_afrc(ring_lattice_c10)
         curvatures = extract_curvatures(G, curvature="formanCurvature")
         assert len(curvatures) == 10
-        assert np.std(curvatures) < 1e-10
+        np.testing.assert_allclose(curvatures, 0.0, rtol=0, atol=1e-10)
 
 
 class TestCurvatureExtraction:
@@ -105,7 +104,7 @@ class TestCurvatureExtraction:
 
 
 class TestSimGraph:
-    """sim_graph builds a kNN graph with no self-loops and a working weight toggle."""
+    """sim_graph builds a kNN graph without self-loops, with or without weights."""
 
     def _distance_matrix(self):
         # Symmetric distances with a zero diagonal, so each node's nearest neighbour is itself.
@@ -140,7 +139,7 @@ class TestSimGraph:
         assert all(w == 1 for w in w_unweighted)
 
     def test_no_self_loops_on_random_matrix(self):
-        """Regression on a larger random matrix: the self-loop guard holds for both weight toggles."""
+        """No self-loops on a larger random matrix, with and without weights."""
         n_nodes = 12
         rng = np.random.default_rng(0)
         d = rng.uniform(0.1, 1.0, size=(n_nodes, n_nodes))
@@ -153,10 +152,10 @@ class TestSimGraph:
         assert graph.number_of_nodes() == n_nodes
 
     def test_distance_matrix_records_kept_edge_distances(self):
-        """The returned distance_matrix records the real distance for each kept edge (not all zeros)."""
+        """distance_matrix holds the distance of each kept edge."""
         d = self._distance_matrix()
         graph, dm = sim_graph(d, k=2, weight=True)
-        assert np.any(dm > 0)  # a mutant that never populates distance_matrix would fail here
+        assert np.any(dm > 0)
         for i, j in graph.edges():
             recorded = dm[i, j] if dm[i, j] > 0 else dm[j, i]
             assert recorded == pytest.approx(round(float(d[i, j]), 3))
@@ -166,14 +165,14 @@ class TestLaplacianWeightAttribute:
     """compute_laplacian_matrix warns when the requested weight attribute is absent."""
 
     def test_warns_on_missing_attribute(self):
-        """A plain graph has no ricciCurvature, so weighting by it warns about the fallback."""
+        """A graph without the attribute is read with unit weights, and the function warns."""
         graph = nx.path_graph(4)
         with pytest.warns(UserWarning, match="no edge carries the attribute"):
             laplacian = compute_laplacian_matrix(graph, g_weight="ricciCurvature")
         assert laplacian.shape == (4, 4)
 
     def test_no_warning_when_attribute_present(self):
-        """When every edge carries the attribute, there is no fallback and no warning."""
+        """No warning when every edge has the attribute."""
         graph = nx.path_graph(4)
         for u, v in graph.edges():
             graph[u][v]["ricciCurvature"] = 0.5
@@ -183,7 +182,7 @@ class TestLaplacianWeightAttribute:
         assert laplacian.shape == (4, 4)
 
     def test_warns_on_partial_attribute(self):
-        """Partial coverage (some edges lack the attribute) still warns: those edges silently fall to 1."""
+        """A warning also when only some edges lack the attribute."""
         graph = nx.path_graph(4)  # edges (0,1), (1,2), (2,3)
         graph[0][1]["ricciCurvature"] = 0.5
         graph[1][2]["ricciCurvature"] = 0.5  # edge (2,3) is left unannotated
@@ -192,13 +191,12 @@ class TestLaplacianWeightAttribute:
         assert laplacian.shape == (4, 4)
 
     def test_weighted_laplacian_honors_attribute(self):
-        """The Laplacian uses the named attribute as the edge weight, not a unit weight."""
+        """The Laplacian uses the named attribute as the edge weight."""
         graph = nx.path_graph(3)  # edges (0,1), (1,2)
         for u, v in graph.edges():
             graph[u][v]["w"] = 0.5
         weighted = compute_laplacian_matrix(graph, g_weight="w")
         unweighted = compute_laplacian_matrix(graph, g_weight="non")
-        # A mutant that ignores g_weight (always unweighted) would make these equal.
         assert not np.allclose(weighted, unweighted)
         expected = np.array([[0.5, -0.5, 0.0], [-0.5, 1.0, -0.5], [0.0, -0.5, 0.5]])
         np.testing.assert_allclose(weighted, expected)

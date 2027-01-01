@@ -1,15 +1,10 @@
 """
 Connectivity for fNIRS haemoglobin time series.
 
-fNIRS measures slow haemodynamics (HbO/HbR), not band-limited oscillations, so the phase-based
-PLV used for EEG and MEG does not transfer. The modality-appropriate connectivity is
-correlation based (or wavelet-transform coherence). This module provides windowed Pearson
-correlation, producing the ``(windows, nodes, nodes)`` tensor that
-:func:`hyphi.analyses.build_sliding_window_graphs` consumes.
-
-Wavelet-transform coherence (WTC) is the other standard fNIRS connectivity choice; it needs a
-continuous wavelet transform (an extra dependency) and is left as a follow-up. Which of the two
-is canonical for fNIRS is a methodological choice for the maintainers.
+fNIRS measures slow haemodynamics (HbO/HbR) and no band-limited oscillations, so its connectivity is a
+correlation and not a phase-locking value. This module computes windowed Pearson correlations of shape
+``(windows, nodes, nodes)`` for :func:`hyphi.analyses.build_sliding_window_graphs`. Wavelet-transform
+coherence, the other common choice for fNIRS, is not implemented.
 """
 
 # %% Import
@@ -32,19 +27,16 @@ def windowed_correlation(data: np.ndarray, win_size: int, win_stride: int) -> np
     """
     Windowed Pearson-correlation connectivity for a multichannel time series.
 
-    The returned correlations are SIGNED, in [-1, 1]. Note that the downstream graph builder
-    ``hyphi.analyses.build_sliding_window_graphs`` takes the absolute value of the connectivity
-    (Forman curvature requires non-negative edge weights), so anti-correlation and correlation of
-    equal magnitude become the same edge weight; how to treat the sign for fNIRS is an open
-    methodological choice. This function also does NOT detrend or band-pass the input: systemic
-    fNIRS confounds (Mayer waves, instrument drift, motion) must be removed upstream (haemodynamic
-    band-pass, short-channel regression), or they will dominate the correlation.
+    The correlations keep their sign. ``hyphi.analyses.build_sliding_window_graphs`` takes their absolute
+    value, because Forman curvature needs positive edge weights. The input is not detrended or filtered:
+    remove Mayer waves, drifts and motion first (haemodynamic band-pass, short-channel regression), or
+    they dominate the correlation.
 
     Parameters
     ----------
     data : np.ndarray
-        Haemoglobin time series of shape ``(n_channels, n_times)``. Drop dead/saturated channels
-        first: a zero-variance channel makes its correlation undefined and is rejected (see below).
+        Haemoglobin time series of shape ``(n_channels, n_times)``, without dead or saturated
+        channels.
     win_size : int
         Number of time steps per window (must be at least 2 and at most ``n_times``).
     win_stride : int
@@ -60,8 +52,7 @@ def windowed_correlation(data: np.ndarray, win_size: int, win_stride: int) -> np
     ------
     ValueError
         If ``data`` is not 2-D, if ``win_size`` is outside ``[2, n_times]`` or ``win_stride`` is
-        below 1, or if a channel has zero variance in some window (a dead/saturated optode), which
-        would otherwise yield NaN correlations that silently collapse the downstream entropy series.
+        below 1, or if a channel is constant in some window (a dead or saturated optode).
 
     """
     data = np.asarray(data, dtype=float)
@@ -83,11 +74,8 @@ def windowed_correlation(data: np.ndarray, win_size: int, win_stride: int) -> np
     mats = []
     for start in range(0, n_times - win_size + 1, win_stride):
         window = data[:, start : start + win_size]
-        # A dead or saturated optode is constant over the window. Detect it by ZERO peak-to-peak
-        # range (exact and scale-invariant): a constant-NONZERO channel still carries roundoff
-        # variance ~1e-31, so np.corrcoef returns finite (not NaN) values and would slip a NaN-only
-        # check, then feed a spurious ~0-weight (near-disconnected) node into the graph. Reject
-        # loudly so the bad channels are dropped first.
+        # A dead or saturated optode is constant over the window. Its correlation can be finite through
+        # rounding, so the test is the peak-to-peak range.
         flat = np.flatnonzero(np.ptp(window, axis=1) == 0)
         if flat.size:
             msg = (
@@ -99,7 +87,7 @@ def windowed_correlation(data: np.ndarray, win_size: int, win_stride: int) -> np
         with np.errstate(invalid="ignore", divide="ignore"):
             mat = np.corrcoef(window)
         if not np.isfinite(mat).all():
-            # A non-constant channel can still yield non-finite correlations from inf/NaN in the input.
+            # NaN or infinite values in the input.
             msg = (
                 f"windowed_correlation: the correlation in the window starting at sample {start} is "
                 "non-finite; check the input for inf or NaN values."

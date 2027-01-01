@@ -110,7 +110,6 @@ if __name__ == "__main__":
         FRCpath = fully_pooled_path_constructor(tt, curv_type, config)
         data[tt] = np.load(FRCpath)
 
-    # Usage (do this ONCE at the start):
     data_downsamp = downsample_fully_pooled(data, sample_size=200_000)  # downsample first
 
     # Visualization path variables

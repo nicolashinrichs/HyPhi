@@ -1,14 +1,4 @@
-"""
-Temporal-tensor helpers for stacking adjacency matrices and visualising their similarity.
-
-Stack per-window adjacency matrices into a single ``(T, N, N)`` array and visualise
-inter-window similarity as a heatmap.
-
-The original contributor version executed the heatmap-rendering block at
-module import time using a free-floating ``temporal_tensor`` variable, which
-raised ``NameError`` on import.  The same code now lives in
-:func:`plot_state_stability_heatmap`, which takes the tensor as an argument.
-"""
+"""Stack adjacency matrices over time and show how similar the windows are."""
 
 import contextlib
 from pathlib import Path
@@ -20,7 +10,7 @@ from scipy.spatial.distance import pdist, squareform
 
 def create_temporal_tensor(folder_path, file_pattern="*_matrix.npy"):
     """Find and stack 2D adjacency matrices into a single 3D temporal tensor."""
-    # exclude dotfiles (e.g. macOS "._" AppleDouble artifacts) to match the original glob.glob behavior
+    # without dotfiles, such as the "._" files of macOS
     matrix_files = sorted(p for p in Path(folder_path).glob(file_pattern) if not p.name.startswith("."))
 
     matrix_list = [np.load(f) for f in matrix_files]
@@ -59,7 +49,7 @@ def plot_state_stability_heatmap(
 
     """
     if style:
-        # Style may not exist in older matplotlib; fall back silently.
+        # An older Matplotlib may not have the style.
         with contextlib.suppress(OSError, ValueError):
             plt.style.use(style)
 

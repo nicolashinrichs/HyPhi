@@ -1,21 +1,9 @@
 """
-Regression tests for the FRC-weighted Graph Diffusion Distance (GDD) chain.
+From Forman-Ricci curvature to the graph diffusion distance (GDD), on small fixed graphs.
 
-This pins the end-to-end pipeline that the retired ``GDD_FRc_*`` notebooks were
-the only executable demonstration of: compute Forman-Ricci curvature bundles,
-fit ONE global positive linear transform of the (signed) curvatures, attach the
-resulting strictly-positive weights to each graph, and compute graph diffusion
-distance via the closed-form heat kernel.
-
-The pipeline lives in :mod:`hyphi.modeling.transform_curvature` and
-:mod:`hyphi.modeling.GDD_FRc_helpers` (the heat-kernel maths in
-:mod:`hyphi.modeling.curvatures`). These tests fix the load-bearing invariants
-of the curvature transform (sign flip, ordering, strict positivity) and the GDD
-matrix (symmetry, zero self-distance) on small deterministic graphs.
-
-Note: this chain is the closed-form GDD used by the notebooks; it is independent
-of the separate, time-swept :func:`hyphi.spectral.diffusion_distance.diffusion_distance`
-(the crash tracked in issue #106), which has no callers and is not exercised here.
+Curvatures, one positive linear transform for all graphs, edge weights, and the distance of
+:func:`hyphi.modeling.curvatures.heat_kernel_distance`. The distance of
+:mod:`hyphi.spectral.diffusion_distance` has its own tests in ``test_spectral.py``.
 """
 
 import numpy as np
@@ -63,7 +51,7 @@ def test_global_transform_is_sign_flip_with_unit_scale():
 
 
 def test_transformed_weights_are_strictly_positive():
-    """Strict-positivity invariant: every transformed edge weight is > 0 across all graphs."""
+    """Every transformed edge weight is positive."""
     adjacencies = {1: _A_PENDANT, 2: _A_CYCLE, 3: _A_K4}
     _, _, weights = _build_weighted_graphs(adjacencies)
 
@@ -74,7 +62,7 @@ def test_transformed_weights_are_strictly_positive():
 
 
 def test_transform_flips_ordering_so_more_negative_curvature_gets_larger_weight():
-    """The sign flip means a more negative curvature maps to a larger (more conductive) weight."""
+    """A more negative curvature gives a larger weight."""
     params = fit_global_positive_linear_transform({1: [-3.0, 0.0, 2.0]})
     low_curv = apply_linear_transform([-3.0], sign=params["sign"], scale=params["scale"], shift=params["shift"])[0]
     high_curv = apply_linear_transform([2.0], sign=params["sign"], scale=params["scale"], shift=params["shift"])[0]
@@ -96,19 +84,13 @@ def test_pairwise_gdd_matrix_is_symmetric_with_zero_self_distance():
     assert np.allclose(np.diag(distance_matrix), 0.0)
     assert np.all(np.isfinite(distance_matrix))
     assert np.all(distance_matrix >= 0.0)
-    # Distinct topologies are distinguishable: every off-diagonal distance is positive.
+    # Different graphs have a positive distance.
     off_diagonal = distance_matrix[~np.eye(3, dtype=bool)]
     assert np.all(off_diagonal > 0.0)
 
 
 def test_pairwise_gdd_matches_known_heat_kernel_values():
-    """Pin the actual heat-kernel distances (not just the matrix bookkeeping) to known values.
-
-    These values are computed by :func:`hyphi.modeling.curvatures.heat_kernel_distance` on the
-    transformed-weight Laplacians of the three fixed graphs; they guard against a silent change
-    in the heat-kernel maths. The tolerance is loose enough to be stable across the eigendecomposition
-    backends on the CI Python matrix.
-    """
+    """The distances of the three graphs have stored values, within a tolerance for other linear algebra libraries."""
     adjacencies = {1: _A_PENDANT, 2: _A_CYCLE, 3: _A_K4}
     weighted, _, _ = _build_weighted_graphs(adjacencies)
 
@@ -135,8 +117,7 @@ def test_successive_gdd_keys_and_zero_distance_for_identical_graphs():
 
 def test_successive_gdd_requires_at_least_two_graphs():
     """A single graph cannot form a successive distance and raises ValueError."""
-    # The pendant graph (unlike vertex-transitive K4) has curvature spread, so the
-    # global fit succeeds and we reach the single-graph guard in compute_successive_gdd.
+    # This graph has different curvatures, which the fit needs.
     adjacencies = {1: _A_PENDANT}
     weighted, _, _ = _build_weighted_graphs(adjacencies)
 

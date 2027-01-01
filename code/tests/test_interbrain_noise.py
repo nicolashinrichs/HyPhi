@@ -49,7 +49,7 @@ def test_required_window_length_scales_as_inverse_g_squared():
     n03, n01 = required_window_length(0.3), required_window_length(0.1)
     assert 100 < n03 < 250
     assert 6 < n01 / n03 < 12
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="no window length suffices"):
         required_window_length(0.0)
 
 

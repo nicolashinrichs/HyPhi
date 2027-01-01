@@ -1,11 +1,10 @@
 """
-fNIRS input and haemoglobin conversion, built on MNE core.
+fNIRS input and conversion to haemoglobin with MNE.
 
-Reads a SNIRF recording and converts raw continuous-wave amplitude to haemoglobin
-concentration (HbO/HbR) via optical density and the modified Beer-Lambert law, with optional
-temporal-derivative-distribution-repair (TDDR) motion correction. All of this is provided by
-MNE itself, so HyPhi orchestrates MNE rather than reimplementing the optics. The result feeds
-the windowed connectivity in :mod:`hyphi.fnirs.connectivity`.
+Reads a SNIRF recording and converts the raw continuous-wave amplitude to haemoglobin concentration
+(HbO/HbR) via optical density and the modified Beer-Lambert law, with optional motion correction
+(temporal derivative distribution repair, TDDR). The result goes to
+:mod:`hyphi.fnirs.connectivity`.
 """
 
 # %% Import
@@ -15,8 +14,9 @@ from typing import Any
 
 import numpy as np
 
-# mne is imported lazily inside the functions below: it is a heavy import (~seconds) and only the
-# fNIRS path needs it, so importing this module (and hence ``import hyphi``) stays fast and mne-free.
+from hyphi._optional import needs_extra
+
+# mne takes seconds to import, so the functions below import it when they are called.
 
 __all__ = [
     "haemoglobin_data",
@@ -35,7 +35,7 @@ def to_haemoglobin(raw: Any, ppf: float = _DEFAULT_PPF, tddr: bool = True) -> An
     Convert a raw continuous-wave fNIRS recording to haemoglobin concentration.
 
     Applies optical density, optional TDDR motion correction, and the modified Beer-Lambert
-    law. Operates on an in-memory MNE ``Raw`` so it can be used without a file on disk.
+    law.
 
     Parameters
     ----------
@@ -52,11 +52,12 @@ def to_haemoglobin(raw: Any, ppf: float = _DEFAULT_PPF, tddr: bool = True) -> An
         A recording with HbO/HbR channels.
 
     """
-    from mne.preprocessing.nirs import (  # noqa: PLC0415 (lazy: keep mne out of import hyphi)
-        beer_lambert_law,
-        optical_density,
-        temporal_derivative_distribution_repair,
-    )
+    with needs_extra("eeg"):
+        from mne.preprocessing.nirs import (  # noqa: PLC0415 (lazy: keep mne out of import hyphi)
+            beer_lambert_law,
+            optical_density,
+            temporal_derivative_distribution_repair,
+        )
 
     od = optical_density(raw)
     if tddr:
@@ -83,7 +84,8 @@ def load_snirf(path: Any, ppf: float = _DEFAULT_PPF, tddr: bool = True) -> Any:
         A recording with HbO/HbR channels.
 
     """
-    from mne.io import read_raw_snirf  # noqa: PLC0415 (lazy: keep mne out of import hyphi)
+    with needs_extra("eeg"):
+        from mne.io import read_raw_snirf  # noqa: PLC0415 (lazy: keep mne out of import hyphi)
 
     raw = read_raw_snirf(path, preload=True)
     return to_haemoglobin(raw, ppf=ppf, tddr=tddr)

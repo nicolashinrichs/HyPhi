@@ -1,18 +1,15 @@
 """
-Tests for the connectome-delayed Kuramoto ground truth.
+Tests for the connectome-delayed Kuramoto model.
 
-Covers the end-to-end smoke path plus regressions for the reconciled physics: zero-delay (inter-brain)
-coupling must actually couple, the order parameter is per-brain for a dyad, and the additive noise is
-applied and reproducible. The delayed Kuramoto is built on jitcdde + symengine + sympy (all declared
-dependencies); the jitcdde/symengine importorskips are belt-and-suspenders for a partial install.
+A link without delay couples, the order parameter of two brains is their mean, and the noise is applied
+and reproducible. The tests need the ``sim`` extra and are skipped without it.
 """
 
 # %% Import
 import numpy as np
 import pytest
 
-# Importing the functions is safe without the jitcdde/symengine stack: that import is lazy (inside the
-# functions), so it loads only when a test actually runs the solver, which the fixture below guards.
+# The functions import jitcdde when they are called, so this import works without the extra.
 from hyphi.simulation.simulations import run_delayed_kuramoto, setup_delayed_kuramoto
 
 # %% Functions >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o
@@ -45,14 +42,14 @@ def _dual_brain(omega_a, omega_b, intra_w=1.0, intra_tract=0.01):
 
 @pytest.fixture(autouse=True)
 def _require_solver_deps():
-    """Skip cleanly when the jitcdde/symengine/sympy compile stack is absent."""
+    """Skip without jitcdde, symengine or sympy."""
     pytest.importorskip("jitcdde")
     pytest.importorskip("symengine")
     pytest.importorskip("sympy")
 
 
 class TestDelayedKuramoto:
-    """run_delayed_kuramoto produces finite phases and a per-step order parameter on a small connectome."""
+    """Phases and order parameter on a small connectome."""
 
     def test_smoke(self):
         """A short single-brain run returns aligned (times, phases, order parameters) in range."""
@@ -70,16 +67,16 @@ class TestDelayedKuramoto:
         assert np.all(order <= 1.0 + 1e-9)
 
     def test_zero_delay_coupling_synchronizes(self):
-        """A zero-delay link must still couple: strong instantaneous coupling phase-locks a detuned pair."""
+        """A strong link without delay locks two oscillators of different frequency."""
         w = np.array([[0.0, 1.0], [1.0, 0.0]])
-        tract = np.zeros((2, 2))  # zero delay -> instantaneous coupling
-        omega = 2.0 * np.pi * np.array([10.0, 10.5])  # detuned: they would beat if uncoupled
+        tract = np.zeros((2, 2))  # no delay
+        omega = 2.0 * np.pi * np.array([10.0, 10.5])  # different frequencies
         solver = setup_delayed_kuramoto(w, tract, omega, c_intra=8.0, noise_strength=0.0, seed=3)
         _, _, order = run_delayed_kuramoto(solver, dt=0.01, t_max=3.0, n_osc=2, t_skip=1.5)
         tail = order[-20:]
         locked_r_min, steady_std_max = 0.9, 0.05
         assert tail.mean() > locked_r_min  # phase-locked
-        assert tail.std() < steady_std_max  # steady (not the beating of an uncoupled pair)
+        assert tail.std() < steady_std_max  # steady
 
     def test_per_brain_order_parameter(self):
         """Per-brain (rA+rB)/2 exceeds the global r for two synchronized brains at different frequencies."""
@@ -90,10 +87,10 @@ class TestDelayedKuramoto:
         solver_glob = setup_delayed_kuramoto(w, tract, omega, **common)
         _, theta_glob, r_glob = run_delayed_kuramoto(solver_glob, dt=0.01, t_max=2.0, n_osc=4, t_skip=1.0)
 
-        np.testing.assert_allclose(theta_per, theta_glob)  # same dynamics, only the metric differs
+        np.testing.assert_allclose(theta_per, theta_glob)
         sync_min, global_margin = 0.9, 0.1
         assert r_per.mean() > sync_min  # each brain is internally synchronized
-        assert r_per.mean() > r_glob.mean() + global_margin  # global conflates the two out-of-phase brains
+        assert r_per.mean() > r_glob.mean() + global_margin
 
     def test_noise_is_applied_and_reproducible(self):
         """Nonzero noise changes the trajectory versus noiseless, and is reproducible for a fixed seed."""
@@ -110,20 +107,20 @@ class TestDelayedKuramoto:
         _, theta_noisy_b, _ = run_delayed_kuramoto(solver_noisy_b, **run_kw)
 
         np.testing.assert_allclose(theta_noisy_a, theta_noisy_b)  # same seed -> reproducible
-        assert not np.allclose(theta_noisy_a, theta_clean)  # noise actually perturbs the read-out
+        assert not np.allclose(theta_noisy_a, theta_clean)
 
 
 class TestDelayedKuramotoValidation:
-    """setup/run reject malformed input loudly rather than producing silent garbage."""
+    """Both functions refuse wrong input."""
 
     def test_rejects_nonpositive_velocity(self):
-        """A non-positive velocity (which would null or invert all delays) is rejected."""
+        """The velocity must be positive."""
         w, tract, omega = _small_connectome(n=3)
         with pytest.raises(ValueError, match="velocity must be positive"):
             setup_delayed_kuramoto(w, tract, omega, velocity=0.0)
 
     def test_rejects_nonfinite_input(self):
-        """inf/NaN in the connectome is rejected (it would silently propagate to all-NaN phases)."""
+        """The connectome must be finite."""
         w, tract, omega = _small_connectome(n=3)
         w[0, 1] = np.nan
         with pytest.raises(ValueError, match="finite"):
@@ -144,7 +141,7 @@ class TestDelayedKuramotoValidation:
             run_delayed_kuramoto(solver, dt=0.01, t_max=0.5, n_osc=4, t_skip=0.1, n_per_brain=3)
 
     def test_rejects_tskip_past_horizon(self):
-        """A t_skip that exceeds the simulated horizon (which would return empty arrays) is rejected."""
+        """t_skip must be shorter than the simulation."""
         w, tract, omega = _small_connectome(n=3)
         solver = setup_delayed_kuramoto(w, tract, omega, noise_strength=0.0, seed=1)
         with pytest.raises(ValueError, match="horizon"):

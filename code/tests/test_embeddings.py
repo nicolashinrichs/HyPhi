@@ -1,8 +1,7 @@
 """
 Tests for the hyperbolic embeddings module.
 
-Checks the Poincare-ball geometry utilities and that a hyperbolic embedding of simulated
-multichannel data lands inside the open ball with the right shape.
+The geometry of the Poincare ball, and the shape and range of an embedding of simulated channels.
 """
 
 # %% Import
@@ -19,7 +18,7 @@ from hyphi.embeddings import (
 
 
 def _simulated_signal(n_channels=8, n_times=400, seed=0):
-    """Build simulated multichannel data: a few correlated groups, as a stand-in for Kuramoto output."""
+    """Build simulated channels in a few correlated groups."""
     rng = np.random.default_rng(seed)
     groups = [rng.standard_normal(n_times) for _ in range(3)]
     channels = []
@@ -57,7 +56,7 @@ class TestPoincareGeometry:
         assert poincare_distance(near_edge, far_edge) > poincare_distance(center, near_edge)
 
     def test_distance_rejects_out_of_ball(self):
-        """A point outside the unit ball is rejected, not clamped to a finite-but-wrong distance."""
+        """A point outside the unit ball is refused."""
         with pytest.raises(ValueError, match="strictly inside"):
             poincare_distance(np.array([2.0, 0.0]), np.array([0.0, 0.0]))
         with pytest.raises(ValueError, match="strictly inside"):
@@ -87,21 +86,21 @@ class TestHyperbolicEmbedding:
             hyperbolic_embedding(_simulated_signal(), metric="not_a_metric")
 
     def test_rejects_dead_channel(self):
-        """A constant (dead/flat) channel is rejected loudly, not passed as a NaN correlation to MDS."""
+        """A constant channel is refused."""
         signal = _simulated_signal(n_channels=5)
         signal[2, :] = 1.0  # a flat electrode
         with pytest.raises(ValueError, match="constant"):
             hyperbolic_embedding(signal, metric="correlation")
 
     def test_rejects_nonfinite_data(self):
-        """inf/NaN in the signal is rejected up front (it would otherwise reach MDS as a cryptic error)."""
+        """A signal with NaN or infinite values is refused."""
         signal = _simulated_signal(n_channels=5)
         signal[0, 10] = np.inf
         with pytest.raises(ValueError, match="inf or NaN"):
             hyperbolic_embedding(signal)
 
     def test_rejects_too_few_channels(self):
-        """A single channel cannot form a dissimilarity / MDS embedding and is rejected."""
+        """A single channel is refused."""
         with pytest.raises(ValueError, match="at least 2 channels"):
             hyperbolic_embedding(_simulated_signal(n_channels=1))
 

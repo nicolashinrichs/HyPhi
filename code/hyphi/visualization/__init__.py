@@ -1,10 +1,9 @@
 """
 Public API for the visualization subpackage: network, curvature, and GDD plots.
 
-This curates the existing plotting helpers. A coherent ``viz`` package (dyadic layouts, scalp
-topography, animations) is planned separately; until then these functions are the supported
-entry points. The plotting backends (plotly, seaborn) are optional and imported behind guards,
-so importing this subpackage does not require them.
+Dyadic layouts, scalp topography and animations are in :mod:`hyphi.viz`. The plotting backends
+(plotly, seaborn) are optional and imported behind guards, so importing this subpackage does not
+require them.
 """
 
 # %% Imports

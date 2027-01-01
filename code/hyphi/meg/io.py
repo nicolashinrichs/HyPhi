@@ -1,16 +1,9 @@
 """
-MEG input, built on MNE core.
+MEG input with MNE.
 
-MEG, like EEG, records fast neuronal oscillations, so the phase-based connectivity machinery
-(Hilbert phase to PLV) transfers directly; the MEG specifics are the FIF format and a far
-larger sensor count, with an optional projection to source space. This module reads FIF
-recordings (via MNE) and leaves the phase-to-graph path to the shared preprocessing adapter.
-
-Source-space node definitions (projecting sensor data through an inverse operator to cortical
-sources) are supported by MNE's inverse pipeline and require a forward model and an inverse
-operator built from the subject anatomy; once you have source-estimate time courses, feed them
-to the connectivity functions exactly like sensor channels. This module provides the sensor-space
-path; the source-space hook is documented rather than reimplemented, since the optics belong to MNE.
+Reads FIF recordings. :func:`hyphi.preprocessing.epochs_to_plv_graphs` turns them into graphs as it does
+for EEG. To work with cortical sources, compute their time courses with the inverse operators of MNE and
+use them like sensor channels.
 """
 
 # %% Import
@@ -18,8 +11,9 @@ from __future__ import annotations
 
 from typing import Any
 
-# mne is imported lazily inside load_fif: it is a heavy import (~seconds) and only the FIF-reading
-# path needs it, so importing this module (and hence ``import hyphi``) stays fast and mne-free.
+from hyphi._optional import needs_extra
+
+# mne takes seconds to import, so load_fif imports it when it is called.
 
 __all__ = [
     "load_fif",
@@ -47,7 +41,8 @@ def load_fif(path: Any, preload: bool = True) -> Any:
         since phase is only meaningful for a narrowband signal.
 
     """
-    from mne.io import read_raw_fif  # noqa: PLC0415 (lazy: keep mne out of import hyphi)
+    with needs_extra("eeg"):
+        from mne.io import read_raw_fif  # noqa: PLC0415 (lazy: keep mne out of import hyphi)
 
     return read_raw_fif(path, preload=preload)
 

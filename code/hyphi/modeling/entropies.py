@@ -1,48 +1,45 @@
 """
-Compute entropy estimates of curvature distributions, with a name-keyed registry.
+Entropy of curvature distributions.
 
-Estimator suite (issue #11), selectable by name through ``ESTIMATORS`` / ``get_estimator``:
+The estimators can be selected by name through ``ESTIMATORS`` and ``get_estimator``:
 
-Curvature-distribution estimators (score the edge-curvature histogram of one graph):
-  - ``vasicek``, ``van_es``, ``ebrahimi``, ``correa`` -- spacing-based differential entropy (scipy)
-  - ``kde_plugin`` (alias ``kde``) -- KDE-plugin Shannon, ``-E[log f]`` (KDEpy)
-  - ``kde_renyi``, ``kde_tsallis`` -- KDE-plugin Renyi / Tsallis of a given order (KDEpy)
-  - ``kozachenko`` -- Kozachenko-Leonenko kNN differential entropy (infomeasure)
-  - ``renyi``, ``tsallis`` -- kNN Renyi / Tsallis of a given order (infomeasure)
-  - ``histogram`` -- binned Shannon with Miller-Madow bias correction (numpy)
-Spectral estimator (scores the graph itself, not its curvatures):
-  - ``von_neumann`` -- entropy of the normalized Laplacian spectrum
-Trace-complexity markers (score the windowed entropy series ``H(t)``, NOT registry estimators):
+Of the edge curvatures of one graph:
+  - ``vasicek``, ``van_es``, ``ebrahimi``, ``correa``: spacing-based differential entropy (scipy)
+  - ``kde_plugin`` (alias ``kde``): KDE-plugin Shannon, ``-E[log f]`` (KDEpy)
+  - ``kde_renyi``, ``kde_tsallis``: KDE-plugin Renyi / Tsallis of a given order (KDEpy)
+  - ``kozachenko``: Kozachenko-Leonenko kNN differential entropy (infomeasure)
+  - ``renyi``, ``tsallis``: kNN Renyi / Tsallis of a given order (infomeasure)
+  - ``histogram``: binned Shannon with Miller-Madow bias correction (numpy)
+Of the graph itself:
+  - ``von_neumann``: entropy of the spectrum of the Laplacian divided by its trace
+Of the entropy series over windows (these two are not in ``ESTIMATORS``):
   - ``permutation_entropy``, ``sample_entropy``
 
-All curvature estimators DITHER discrete (integer) curvature to break ties (see the contract below).
+All curvature estimators except ``histogram`` add a small jitter that breaks ties (see below).
 
-DOWNSTREAM IMPACT of the estimator choice (tracked in issue #11): the estimators are NOT
-interchangeable, so the choice is a load-bearing methodological parameter, not a free knob.
-  - Reproducibility: a ``[MEASURED]`` entropy-over-time result is comparable only to another computed
-    with the SAME estimator (and order / k). Record the estimator name with every result.
-  - The default (``DEFAULT_ENTROPY_METHOD``) is what ``compute_entropy`` / ``vec_entropy`` use when
-    unspecified; changing it silently changes every default-path number.
-  - The curvature-vs-paradigm comparison matrix (issue #16) should hold the estimator fixed per row,
-    or report it per cell.
-  - Orders differ: ``renyi`` / ``tsallis`` (order 2) emphasize the bulk and saturate as a magnitude
-    proxy; the Shannon-type estimators are the calibrated entropy. ``von_neumann`` measures a
-    DIFFERENT quantity (network structure) and is not magnitude-comparable to the curvature estimators.
-  - Sample size: the KDE estimators (``kde_plugin`` / ``kde_renyi`` / ``kde_tsallis``) carry a small
-    downward bias at small N, and their dithered-constant floor is a small NEGATIVE N-dependent value
-    (a differential-entropy boundary effect), not exactly 0. Record N alongside the estimator name so
-    the bias can be bounded.
+The estimators are not interchangeable:
+  - An entropy series is comparable only to another one computed with the same estimator (and order
+    and k), so record the estimator with every result.
+  - ``compute_entropy`` and ``vec_entropy`` use ``DEFAULT_ENTROPY_METHOD`` unless told otherwise.
+  - ``renyi`` and ``tsallis`` (order 2) weigh the bulk of the distribution more than the Shannon-type
+    estimators do. ``von_neumann`` measures the structure of the network, so its values are on
+    another scale.
+  - The KDE estimators (``kde_plugin``, ``kde_renyi``, ``kde_tsallis``) have a small downward bias for
+    few edges, and a constant distribution gives a small negative value. Record the number of edges
+    with the result.
 """
 
 # %% Import
 from __future__ import annotations
 
+import warnings
 import zlib
 from typing import TYPE_CHECKING
 
 from KDEpy import TreeKDE
 from scipy.stats import differential_entropy
 
+from hyphi._optional import needs_extra
 from hyphi.modeling.graph_curvatures import extract_curvatures
 from hyphi.spectral.laplace import laplace
 
@@ -54,54 +51,48 @@ if TYPE_CHECKING:
 
 import numpy as np
 
-# %% Degenerate-input contract and tie dithering >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o
+# %% Input without an entropy, and ties >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o
 
-# Forman-Ricci curvature is DISCRETE (integer-valued for unweighted graphs), but the continuous
-# entropy estimators below assume continuous data. Ties collapse order-statistic spacings (the
-# spacing estimators -> log(0) -> -inf), collapse kNN distances (the kNN estimators -> artefacts),
-# and a near-constant distribution breaks the KDE bandwidth selection. We resolve this by DITHERING:
-# add uniform jitter of half the smallest nonzero gap between distinct curvature values. For
-# unit-spaced integer curvature this is the standard quantization dither U(-1/2, 1/2), under which
-# the SHANNON-type differential-entropy estimate recovers the discrete Shannon entropy of the
-# curvature histogram (a constant distribution -> ~0, more disorder -> larger). So an ordered/lattice
-# window reads as MINIMUM entropy and the transition peak is preserved, while the estimators no longer
-# raise or return -inf/NaN. For genuinely continuous data the gap is tiny, so the jitter is negligible
-# and estimates are essentially unchanged. The jitter is seeded from the data, so results are reproducible.
+# Forman-Ricci curvature takes integer values on unweighted graphs, but the estimators assume continuous
+# data: with ties the spacing estimators return -inf, the kNN distances are zero and the KDE bandwidth
+# selection fails. Uniform jitter of half the smallest gap between distinct values breaks the ties. For
+# curvature in steps of 1 this is U(-1/2, 1/2), and the Shannon-type estimators then give the discrete
+# Shannon entropy of the values: about 0 for a constant distribution, more for a wider one. For continuous
+# data the gap, and with it the jitter, is tiny. The jitter is seeded from the data.
 #
-# Two limits on the Shannon-recovery reading: (1) the kNN Renyi/Tsallis estimators recover their own
-# order-2 analogue (Renyi-2 / Tsallis-2), not Shannon; (2) recovery is specific to UNIT label spacing.
-# Non-unit integer gaps shift the dither width with the gap and bias the differential-entropy estimate
-# by ~log(gap) (unreachable on unweighted FRC, whose spacing is 1). In all cases the orientation
-# (ordered < disordered) and the transition detection hold.
+# Limits of the jitter:
+# (1) The kNN Renyi and Tsallis estimators give the entropy of order 2, not the Shannon entropy.
+# (2) Steps other than 1 shift the estimate by about log(step). Unweighted Forman-Ricci curvature has
+#     steps of 1.
+# (3) The jitter width is half the smallest gap between distinct values. Exact ties next to unevenly
+#     spaced values (integer curvature plus one value 1e-6 away, or Ollivier-Ricci curvature with many
+#     edges at one constant) give all values that tiny width, and the differential estimators then read
+#     far too low; use ``histogram`` for such data.
+# (4) The jitter is drawn in edge order, so on tied data the estimate depends on how the nodes are
+#     labelled.
 #
-# NOTE: this changes the numeric entropy values versus the pre-dithering implementation, which
-# returned -inf / NaN / artefacts on tied integer curvature. The downstream impact of the estimator
-# suite on previously-recorded [MEASURED] results is tracked in issue #11.
+# Entropies computed before the jitter was added can differ (issue #11).
 
-# Returned for CONTENTLESS input: too few curvature samples (or non-finite curvature) to estimate a
-# distribution. There is no meaningful entropy, so it is defined as 0.0 (the low end, consistent with
-# a dithered constant ~ 0).
+# Returned for too few or non-finite curvature values. A constant distribution gives about 0 as well.
 _CONTENTLESS_ENTROPY = 0.0
 
-# Default neighbour count of the kNN estimators (kozachenko/renyi/tsallis); they need at least k + 1
-# samples. Fewer than this many curvature samples cannot be scored by every estimator, so it is
-# treated as contentless. (Assumes the default k; a larger custom k on a tiny graph is the caller's
-# responsibility.)
+# Default neighbour count of the kNN estimators (kozachenko, renyi, tsallis), which need at least k + 1
+# samples.
 _DEFAULT_KNN_K = 4
 _MIN_SAMPLES = _DEFAULT_KNN_K + 1
 
-# At least this many DISTINCT values are needed to measure a nonzero gap for the dither.
+# A gap needs at least this many distinct values.
 _MIN_DISTINCT = 2
 
-# Fallback spacing for the dither when the distribution is constant (no nonzero gap between distinct
-# values); 1.0 matches the unit spacing of integer Forman-Ricci curvature.
+# Gap of a constant distribution: 1.0, the step of integer Forman-Ricci curvature.
 _DEFAULT_GAP = 1.0
 
 # Decimals to which curvature values are rounded before the dither picks its seed and gap. Values
 # that differ only in the last floating-point digits (about 1e-13 for Forman curvatures of a few
 # hundred, for example after a uniform gain on the weights) then get the same jitter, so the entropy
-# does not depend on them; values closer than 1e-9 count as ties, far below any curvature spacing
-# that carries meaning.
+# does not depend on them, unless such a difference moves a value across a rounding step (see
+# ``_dither``); values closer than 1e-9 count as ties, far below any curvature spacing that carries
+# meaning.
 _SEED_DECIMALS = 9
 
 # Tolerance for treating a Renyi/Tsallis order as the Shannon limit (order == 1).
@@ -118,7 +109,9 @@ def _dither(curvatures: npt.ArrayLike) -> np.ndarray:
     ``_SEED_DECIMALS`` decimals, and seed, gap and jitter all apply to the rounded values (before,
     the seed came from the exact bytes). Last-digit rounding differences, such as those a uniform
     gain leaves in gain-invariant curvatures, then give identical dithered values, so every
-    estimator returns the same entropy; the rounding moves a value by at most ``5e-10``. For
+    estimator returns the same entropy, unless the difference moves a value across a step of the
+    ninth decimal: the jitter is then drawn anew and the entropy agrees to about ``1e-4`` (see
+    ``docs/gain-invariance.md``). The rounding moves a value by at most ``5e-10``. For
     unit-spaced integer curvature this is the standard quantization dither (recovering the discrete
     Shannon entropy); for continuous data the jitter is negligible.
 
@@ -141,38 +134,50 @@ def _dither(curvatures: npt.ArrayLike) -> np.ndarray:
     return key + rng.uniform(-0.5 * gap, 0.5 * gap, size=arr.shape)
 
 
-def _entropy_guard(curvatures: npt.ArrayLike) -> float | None:
+def _entropy_guard(curvatures: npt.ArrayLike, stacklevel: int = 4) -> float | None:
     """
-    Return the contentless-input sentinel (0.0), or None when there is a distribution to estimate.
+    Return 0.0 for input that has no entropy, or None when there is a distribution to estimate.
 
-    Input is contentless when it has fewer than ``_MIN_SAMPLES`` samples (too few for the kNN
-    estimators, which need k + 1) or contains non-finite values. An all-constant but sufficiently
-    large distribution is NOT special-cased here: :func:`_dither` gives the estimators a unit-width
-    uniform to score (~0 entropy), so the ordered case reads as minimum entropy rather than raising.
+    That is the case for fewer than ``_MIN_SAMPLES`` values and for values that are not finite. A constant
+    distribution goes to the estimators: with the jitter its entropy is about 0.
 
     Parameters
     ----------
     curvatures : array-like
         The curvature values extracted from a graph.
+    stacklevel : int
+        ``stacklevel`` of the warning for non-finite values, set so that the warning names the line
+        that called the estimator: 4 (the default) for an estimator that comes here through
+        :func:`_prepare_curvatures`, 3 for one that calls this function directly.
 
     Returns
     -------
     float or None
-        ``_CONTENTLESS_ENTROPY`` for too-few-sample or non-finite input; otherwise None.
+        ``_CONTENTLESS_ENTROPY`` or None.
 
     """
     arr = np.asarray(curvatures, dtype=float)
-    if arr.size < _MIN_SAMPLES or not np.isfinite(arr).all():
+    n_bad = int(arr.size - np.isfinite(arr).sum())
+    if n_bad:
+        # An ordered window reads about 0 too, hence the warning.
+        warnings.warn(
+            f"{n_bad} of {arr.size} curvature values are NaN or infinite (usually a NaN or infinite edge "
+            f"weight upstream); the entropy is returned as {_CONTENTLESS_ENTROPY}, which is not an estimate.",
+            RuntimeWarning,
+            stacklevel=stacklevel,
+        )
+        return _CONTENTLESS_ENTROPY
+    if arr.size < _MIN_SAMPLES:
         return _CONTENTLESS_ENTROPY
     return None
 
 
 def _prepare_curvatures(curvatures: npt.ArrayLike) -> tuple[float | None, np.ndarray | None]:
     """
-    Guard contentless input and dither ties.
+    Check the values and break their ties.
 
-    Returns ``(sentinel, None)`` for contentless input (estimate is the sentinel), or
-    ``(None, dithered_array)`` when there is a distribution to estimate.
+    Returns ``(0.0, None)`` for input without an entropy (see :func:`_entropy_guard`), else
+    ``(None, values)``.
     """
     sentinel = _entropy_guard(curvatures)
     if sentinel is not None:
@@ -206,7 +211,7 @@ def entropy_vasicek(
     Returns
     -------
     float
-        Vasicek entropy estimate, or the degenerate-input sentinel.
+        Vasicek entropy estimate, or 0.0 (see ``_entropy_guard``).
 
     """
     sentinel, curvatures = _prepare_curvatures(extract_curvatures(G, curvature=curvature))
@@ -273,7 +278,7 @@ def entropy_kde_plugin(
     Returns
     -------
     float
-        Plugin entropy estimate ``-E[log f(X)]``, or the degenerate-input sentinel.
+        Plugin entropy estimate ``-E[log f(X)]``, or 0.0 (see ``_entropy_guard``).
 
     """
     sentinel, curvatures = _prepare_curvatures(extract_curvatures(G, curvature=curvature))
@@ -282,9 +287,8 @@ def entropy_kde_plugin(
     try:
         fvals = TreeKDE(kernel=kernel_type, bw=bw, norm=norm).fit(curvatures).evaluate(curvatures)
     except ValueError:
-        # Data-driven bandwidth selection (e.g. ISJ) can fail to converge, and the numeric support
-        # solver can fail at evaluate(), on a low-spread distribution even after dithering; fall back
-        # to a closed-form rule that never root-finds (re-running both fit and evaluate).
+        # The bandwidth selection (e.g. ISJ) and evaluate() can fail on a narrow distribution. Use the
+        # rule of Silverman then.
         fvals = TreeKDE(kernel=kernel_type, bw="silverman", norm=norm).fit(curvatures).evaluate(curvatures)
     epsilon = 1e-10
     log_fvals = np.log(fvals + epsilon)
@@ -298,7 +302,7 @@ def entropy_kde_plugin(
 
 def entropy_kozachenko(G: nx.classes.graph.Graph, curvature: str = "formanCurvature", k: int = 4) -> float:
     """Kozachenko-Leonenko kNN entropy estimator."""
-    import infomeasure as im  # noqa: PLC0415 - lazy: keep the optional infomeasure dep out of `import hyphi`
+    import infomeasure as im  # noqa: PLC0415 - lazy: keep infomeasure's import time out of `import hyphi`
 
     sentinel, curvatures = _prepare_curvatures(extract_curvatures(G, curvature=curvature))
     if sentinel is not None:
@@ -312,7 +316,7 @@ def entropy_renyi(
     G: nx.classes.graph.Graph, curvature: str = "formanCurvature", order: float | int = 2, k: int = 4
 ) -> float:
     """Rényi entropy estimator via kNN."""
-    import infomeasure as im  # noqa: PLC0415 - lazy: keep the optional infomeasure dep out of `import hyphi`
+    import infomeasure as im  # noqa: PLC0415 - lazy: keep infomeasure's import time out of `import hyphi`
 
     sentinel, curvatures = _prepare_curvatures(extract_curvatures(G, curvature=curvature))
     if sentinel is not None:
@@ -324,7 +328,7 @@ def entropy_tsallis(
     G: nx.classes.graph.Graph, curvature: str = "formanCurvature", order: float | int = 2, k: int = 4
 ) -> float:
     """Tsallis entropy estimator via kNN."""
-    import infomeasure as im  # noqa: PLC0415 - lazy: keep the optional infomeasure dep out of `import hyphi`
+    import infomeasure as im  # noqa: PLC0415 - lazy: keep infomeasure's import time out of `import hyphi`
 
     sentinel, curvatures = _prepare_curvatures(extract_curvatures(G, curvature=curvature))
     if sentinel is not None:
@@ -339,18 +343,15 @@ def entropy_tsallis(
 
 def entropy_von_neumann(G: nx.classes.graph.Graph) -> float:
     """
-    Von Neumann (spectral) graph entropy of the normalized Laplacian.
+    Von Neumann (spectral) graph entropy of the Laplacian divided by its trace.
 
-    Unlike the curvature-distribution estimators, this measures the entropy of the NETWORK itself:
-    the eigenvalue distribution of the density matrix ``rho = L / tr(L)``, where ``L`` is the
-    combinatorial Laplacian (edge weights used if present). It complements the curvature estimators
-    and, being spectral, is unaffected by the integer-tie problem. For the complete graph ``K_n`` it
-    equals ``log(n - 1)``.
+    This is the entropy of the graph and not of its curvatures: of the eigenvalues of
+    ``rho = L / tr(L)``, where ``L`` is the combinatorial Laplacian with the edge weights, if present. For
+    the complete graph ``K_n`` it equals ``log(n - 1)``.
 
-    NOTE: across the Watts-Strogatz rewiring sweep this is NON-MONOTONE (it peaks at the small-world
-    regime, so a fully-random graph can read LOWER than the lattice). It is not a monotone disorder
-    indicator: pair it with a curvature estimator for transition orientation. Self-loops cancel out of
-    ``L`` and are ignored; the measure is defined only for non-negative edge weights.
+    It does not grow steadily with disorder: in a Watts-Strogatz sweep it peaks in the small-world
+    regime, and a random graph can have a lower value than the lattice. Self-loops have no effect. The
+    edge weights must not be negative.
 
     Parameters
     ----------
@@ -360,8 +361,8 @@ def entropy_von_neumann(G: nx.classes.graph.Graph) -> float:
     Returns
     -------
     float
-        ``-sum_i lambda_i log lambda_i`` over the normalized Laplacian spectrum, or the contentless
-        sentinel for an edgeless graph.
+        ``-sum_i lambda_i log lambda_i`` over the eigenvalues of ``L / tr(L)``, or 0.0 for a graph
+        without edges.
 
     """
     import networkx as nx  # noqa: PLC0415 - local: top-level networkx is TYPE_CHECKING-only; this is the sole runtime use
@@ -389,17 +390,12 @@ def entropy_histogram(
     """
     Binned Shannon entropy of the curvature distribution with Miller-Madow bias correction.
 
-    A fast, transparent discretized baseline that handles integer ties natively (no dithering needed).
-    The Miller-Madow term ``(K - 1) / (2 N)`` corrects the downward bias of the plugin Shannon entropy
-    (``K`` = occupied bins, ``N`` = sample count). For a distribution uniform over ``k`` values this
-    returns ``~log k``.
+    Needs no jitter. The Miller-Madow term ``(K - 1) / (2 N)`` corrects the downward bias of the plugin
+    Shannon entropy (``K`` = occupied bins, ``N`` = sample count).
 
-    With the default ``bins="auto"`` and INTEGER-valued curvature (the unweighted Forman-Ricci case),
-    each distinct integer is given its own bin, so a uniform over ``k`` integers recovers ``log k``.
-    (Numpy's "auto" rule otherwise caps the bin count via the Sturges floor and would merge distinct
-    integers, under-reading the entropy on a wide integer range.) For non-integer data, or an explicit
-    ``bins``, the specification is passed straight to ``numpy.histogram``. Miller-Madow is calibrated
-    for the undersampled regime and slightly over-estimates a fully-sampled uniform.
+    With the default ``bins="auto"`` and integer curvature every integer has a bin of its own, so a
+    uniform distribution over ``k`` integers gives about ``log k``. For other data, or explicit ``bins``,
+    the bins are those of ``numpy.histogram``.
 
     Parameters
     ----------
@@ -413,16 +409,16 @@ def entropy_histogram(
     Returns
     -------
     float
-        Bias-corrected discrete Shannon entropy in nats, or the contentless sentinel.
+        Bias-corrected discrete Shannon entropy in nats, or 0.0 (see ``_entropy_guard``).
 
     """
     curvatures = extract_curvatures(G, curvature=curvature)
-    sentinel = _entropy_guard(curvatures)
+    sentinel = _entropy_guard(curvatures, stacklevel=3)
     if sentinel is not None:
         return sentinel
     arr = np.asarray(curvatures, dtype=float)
     if bins == "auto" and np.allclose(arr, np.round(arr)):
-        # Integer-valued curvature: one bin per integer so each distinct value is resolved.
+        # One bin per integer.
         bins = np.arange(np.floor(arr.min()) - 0.5, np.ceil(arr.max()) + 1.5, 1.0)
     counts, _ = np.histogram(arr, bins=bins)
     counts = counts[counts > 0]
@@ -442,8 +438,7 @@ def _kde_density_at_samples(curvatures: np.ndarray, kernel_type: str, bw: str | 
     """
     Fit a TreeKDE to the (dithered) curvatures and evaluate it at the sample points.
 
-    Falls back from the data-driven bandwidth (e.g. ISJ) to silverman when either the fit or the
-    evaluate fails to converge on a low-spread distribution.
+    Uses the rule of Silverman when the chosen bandwidth selection (e.g. ISJ) fails.
     """
     try:
         return TreeKDE(kernel=kernel_type, bw=bw, norm=norm).fit(curvatures).evaluate(curvatures)
@@ -469,14 +464,13 @@ def entropy_kde_renyi(
     Returns
     -------
     float
-        Renyi-``order`` entropy estimate, or the contentless sentinel.
+        Renyi-``order`` entropy estimate, or 0.0 (see ``_entropy_guard``).
 
     """
     sentinel, curvatures = _prepare_curvatures(extract_curvatures(G, curvature=curvature))
     if sentinel is not None:
         return sentinel
-    # curvatures is non-None here: _prepare_curvatures returns (None, ndarray) when sentinel is None,
-    # but ty cannot narrow the second tuple element from the first; runtime invariant holds.
+    # _prepare_curvatures returns (None, array) here, which ty cannot infer.
     fvals = _kde_density_at_samples(curvatures, kernel_type, bw, norm) + 1e-10  # ty: ignore[invalid-argument-type]
     if abs(order - 1.0) < _ORDER_TOL:
         return float(-np.mean(np.log(fvals)))
@@ -501,14 +495,13 @@ def entropy_kde_tsallis(
     Returns
     -------
     float
-        Tsallis-``order`` entropy estimate, or the contentless sentinel.
+        Tsallis-``order`` entropy estimate, or 0.0 (see ``_entropy_guard``).
 
     """
     sentinel, curvatures = _prepare_curvatures(extract_curvatures(G, curvature=curvature))
     if sentinel is not None:
         return sentinel
-    # curvatures is non-None here: _prepare_curvatures returns (None, ndarray) when sentinel is None,
-    # but ty cannot narrow the second tuple element from the first; runtime invariant holds.
+    # _prepare_curvatures returns (None, array) here, which ty cannot infer.
     fvals = _kde_density_at_samples(curvatures, kernel_type, bw, norm) + 1e-10  # ty: ignore[invalid-argument-type]
     if abs(order - 1.0) < _ORDER_TOL:
         return float(-np.mean(np.log(fvals)))
@@ -520,9 +513,7 @@ def entropy_kde_tsallis(
 # Estimator registry
 # ---------------------
 
-# Name-keyed registry of every entropy estimator, so the high-level API can dispatch by name
-# instead of a hard-coded if/elif. "kde" is kept as an alias for "kde_plugin" for backwards
-# compatibility with the previous compute_entropy interface.
+# The estimators by name. "kde" is an older name of "kde_plugin".
 ESTIMATORS: dict[str, Callable] = {
     "vasicek": entropy_vasicek,
     "van_es": entropy_van_es,
@@ -539,8 +530,7 @@ ESTIMATORS: dict[str, Callable] = {
     "kde_tsallis": entropy_kde_tsallis,
 }
 
-# The single default estimator shared by compute_entropy and vec_entropy. This is the estimator
-# the analysis pipeline (run_ws_sweep, the experiment scripts) already used through vec_entropy.
+# The default estimator of compute_entropy and vec_entropy.
 DEFAULT_ENTROPY_METHOD = "kozachenko"
 
 
@@ -605,7 +595,8 @@ def vec_entropy(
         estimator = ESTIMATORS[DEFAULT_ENTROPY_METHOD]
 
     if parallel:
-        import ray  # noqa: PLC0415 - lazy: Ray is an optional parallelism dep, imported only on the parallel path
+        with needs_extra("parallel"):
+            import ray  # noqa: PLC0415 - lazy: imported only on the parallel path
 
         @ray.remote
         def _par_estim(g):
@@ -624,10 +615,7 @@ def get_quantiles(
 ) -> npt.NDArray[np.float64]:
     """Get quantiles of the curvature distribution on a single graph.
 
-    Returns NaN (matching the shape of ``qs``) for an edge-poor graph whose curvature distribution is
-    empty: the quantile positions are then undefined, so a NaN sentinel is emitted rather than raising
-    an IndexError (issue #102). Downstream summaries can mask NaN. The entropy estimators use a 0.0
-    sentinel for the same degenerate case, but quantile *positions* are undefined rather than zero.
+    Returns NaN in the shape of ``qs`` for a graph without edges.
     """
     curvatures = extract_curvatures(G, curvature=curvature)
     if np.asarray(curvatures).size == 0:
@@ -648,9 +636,7 @@ def vec_quantiles(
 # Trace-complexity markers (second-order, on the entropy-over-time series H(t))
 # ---------------------
 #
-# These operate on the 1-D entropy-over-time TRACE produced by vec_entropy, not on a single graph, so
-# they are NOT registry estimators. They mark a phase transition by the complexity of H(t) rather than
-# its level.
+# These functions take the entropy series that vec_entropy returns and measure its complexity.
 
 
 def permutation_entropy(series: npt.ArrayLike, order: int = 3) -> float:
@@ -658,7 +644,7 @@ def permutation_entropy(series: npt.ArrayLike, order: int = 3) -> float:
     Permutation entropy of a 1-D series: the Shannon entropy of its ordinal-pattern distribution.
 
     A monotone series has a single ordinal pattern (entropy 0); an i.i.d. series approaches
-    ``log(order!)``. Use on the windowed entropy trace ``H(t)`` as a second-order transition marker.
+    ``log(order!)``.
 
     Parameters
     ----------
@@ -691,8 +677,7 @@ def sample_entropy(series: npt.ArrayLike, m: int = 2, r: float | None = None) ->
     Sample entropy of a 1-D series: the negative log conditional probability of staying alike.
 
     ``-log(A / B)``: two subsequences alike for ``m`` points stay alike at the next point
-    (self-matches excluded). Low for regular/periodic series, higher for irregular ones. Use on the
-    windowed entropy trace.
+    (self-matches excluded). Low for regular or periodic series, higher for irregular ones.
 
     Parameters
     ----------

@@ -1,15 +1,11 @@
 """
-Discrete Ricci curvature on connectivity graphs.
+Discrete Ricci curvature of the edges of a graph.
 
-Computes edge-wise discrete Ricci curvature, the distinctive geometric layer of HyPhi.
-Three notions are provided, trading fidelity for cost: Forman-Ricci (``compute_frc``, the
-cheap combinatorial default), Augmented Forman-Ricci (``compute_afrc``, with triangle
-corrections), and Ollivier-Ricci (``compute_orc``, defined via optimal transport and the
-most faithful but expensive). The ``*_vec`` variants apply a notion across a list of graphs
-(for example the sliding-window graph series), and ``extract_curvatures`` collapses a
-curvature-annotated graph to its distribution. Forman and Ollivier curvature are computed
-through the ``GraphRicciCurvature`` library; augmented Forman with area faces (the default)
-through the NumPy kernel of :mod:`hyphi.backends`.
+Three curvatures: Forman-Ricci (``compute_frc``), augmented Forman-Ricci, which also counts triangles
+(``compute_afrc``), and Ollivier-Ricci, which is defined by optimal transport and takes the most time
+(``compute_orc``). The ``*_vec`` variants take a list of graphs, and ``extract_curvatures`` returns the
+values of all edges. The ``GraphRicciCurvature`` library computes Forman and Ollivier curvature;
+augmented Forman with area faces (the default) comes from the NumPy backend of :mod:`hyphi.backends`.
 
 Gain invariance (see ``docs/gain-invariance.md``). With the defaults, every curvature here is
 unchanged when all edge weights are multiplied by the same ``c > 0``: 1d Forman (unit node
@@ -21,7 +17,9 @@ weights), augmented Forman with ``face_weight="area"``, and Ollivier-Ricci with
 # %% Import
 import math
 import multiprocessing as mp
+import numbers
 import os
+import threading
 from types import SimpleNamespace
 
 import GraphRicciCurvature.OllivierRicci as _grc_orc  # noqa: N813 (the module object)
@@ -75,7 +73,33 @@ if _use_serial_orc():
         SimpleNamespace(get_context=lambda _method=None: SimpleNamespace(Pool=_SerialPool), cpu_count=mp.cpu_count),
     )
 
+# GraphRicciCurvature keeps the graph, its parameters and its per-node caches in module globals, so
+# two Ollivier-Ricci computations must not overlap in one process. Every call of this package, here and
+# in hyphi.modeling.curvatures, holds this lock.
+_ORC_LOCK = threading.Lock()
+
 # %% Functions >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o
+
+
+def _grc_forman(frc: FormanRicci) -> nx.Graph:
+    """Run GraphRicciCurvature's Forman loop and return its annotated graph.
+
+    Its debug lines format node labels with ``%d``, which fails on names such as ``"Fz"``, so
+    non-numeric labels are swapped for integers around the call and restored afterwards.
+    """
+    labels = list(frc.G)
+    numeric = all(isinstance(n, numbers.Real) for n in labels)
+    if not numeric:
+        frc.G = nx.relabel_nodes(frc.G, {n: i for i, n in enumerate(labels)})
+    try:
+        frc.compute_ricci_curvature()
+    except (ValueError, ZeroDivisionError) as exc:  # sqrt of a negative product, or a zero weight
+        msg = (
+            "compute_frc: all edge weights must be strictly positive and finite. Found a non-positive "
+            "weight; apply abs and remove zero-coupling edges first (signed CCORR values must be made positive)."
+        )
+        raise ValueError(msg) from exc
+    return frc.G if numeric else nx.relabel_nodes(frc.G, dict(enumerate(labels)))
 
 
 def compute_frc(G: nx.Graph, method: str = "1d", face_weight: str = "area") -> nx.Graph:
@@ -107,10 +131,12 @@ def compute_frc(G: nx.Graph, method: str = "1d", face_weight: str = "area") -> n
     grows as ``c^2``).
 
     """
+    if method not in ("1d", "augmented"):
+        # GraphRicciCurvature writes no curvature for an unknown method and reports nothing.
+        raise ValueError(f"method must be '1d' or 'augmented', got {method!r}")
     frc = FormanRicci(_without_self_loops(G), method=method)
     if method != "augmented" or face_weight == "unit":
-        frc.compute_ricci_curvature()
-        return frc.G
+        return _grc_forman(frc)
     # Area faces: the NumPy kernel gives the edge values; node values follow the reference rule
     # (mean over incident edges, 0 for an isolated node).
     H = forman_curvature(frc.G, method="augmented", backend="numpy", annotate=True, face_weight=face_weight)
@@ -121,7 +147,7 @@ def compute_frc(G: nx.Graph, method: str = "1d", face_weight: str = "area") -> n
 
 
 def compute_frc_vec(list_of_graphs: list[nx.Graph], method: str = "1d", face_weight: str = "area") -> list[nx.Graph]:
-    """Get Forman-Ricci curvatures as a vector for a list of graphs."""
+    """Compute Forman-Ricci curvature on each graph of a list (see compute_frc)."""
     return [compute_frc(G, method=method, face_weight=face_weight) for G in list_of_graphs]
 
 
@@ -134,13 +160,7 @@ def get_orc(
     metric: str = "inverse",
 ) -> nx.Graph:
     """Get Ollivier-Ricci curvature (edge weights mapped to transport lengths; see compute_orc)."""
-    G = _orc_distance_graph(_without_self_loops(G), metric)
-    # Initialize Ollivier-Ricci Curvature class
-    orc = OllivierRicci(G, alpha=alpha_val, base=base_val, exp_power=power_val, method=method_val)
-    # Compute the Ollivier-Ricci curvature
-    orc.compute_ricci_curvature()
-    # Return updated graph with curvature property on edges
-    return orc.G
+    return compute_orc(G, alpha=alpha_val, base=base_val, exp_power=power_val, method=method_val, metric=metric)
 
 
 def get_orc_vec(
@@ -151,17 +171,25 @@ def get_orc_vec(
     method_val: str = "OTDSinkhornMix",
     metric: str = "inverse",
 ) -> list[nx.Graph]:
-    """Get Ollivier-Ricci curvatures as a vector for a list of graphs."""
+    """Compute Ollivier-Ricci curvature on each graph of a list (see compute_orc)."""
     return [get_orc(G, alpha_val, base_val, power_val, method_val=method_val, metric=metric) for G in list_of_graphs]
 
 
 def extract_curvatures(G: nx.Graph, curvature: str = "formanCurvature") -> np.ndarray:
     """Extract curvatures from a graph G."""
-    return np.array([ddict[curvature] for u, v, ddict in G.edges(data=True)])
+    try:
+        return np.array([ddict[curvature] for u, v, ddict in G.edges(data=True)])
+    except KeyError:
+        present = sorted({str(k) for _, _, ddict in G.edges(data=True) for k in ddict})
+        msg = (
+            f"an edge has no {curvature!r} attribute (edge attributes present: {present}). Forman-Ricci "
+            "graphs carry 'formanCurvature' and Ollivier-Ricci graphs 'ricciCurvature'; pass curvature=..."
+        )
+        raise KeyError(msg) from None
 
 
 def extract_curvatures_vec(list_of_graphs: list[nx.Graph], curvature: str = "formanCurvature"):
-    """Extract curvatures from a graph G as a vector for a list of graphs."""
+    """Extract the per-edge curvature array of each graph of a list (see extract_curvatures)."""
     return [extract_curvatures(G, curvature=curvature) for G in list_of_graphs]
 
 
@@ -217,6 +245,12 @@ def _orc_distance_graph(G: nx.Graph, metric: str = "inverse") -> nx.Graph:
         "raw": G unchanged, the weight itself is the length (the behaviour before 2.2.0).
     """
     if metric == "raw":
+        for u, v, d in G.edges(data=True):
+            if d.get("weight", 1.0) < 0:
+                # A negative length makes GraphRicciCurvature's shortest-path search run forever.
+                raise ValueError(
+                    f"metric='raw' needs non-negative edge weights; edge ({u!r}, {v!r}) has {d['weight']!r}."
+                )
         return G
     if metric not in ("inverse", "neglog"):
         raise ValueError(f"metric must be 'inverse', 'neglog' or 'raw', got {metric!r}")
@@ -249,24 +283,33 @@ def compute_orc(
     Compute Ollivier-Ricci curvature on graph G.
 
     Edge weights are coupling similarities; ``metric`` maps each to a transport length (stronger
-    coupling is shorter) before GraphRicciCurvature computes ``kappa = 1 - W1(m_u, m_v) / d(u, v)``.
+    coupling is shorter) before GraphRicciCurvature computes ``kappa = 1 - W1(m_u, m_v) / l(u, v)``.
+    ``W1`` is measured along shortest paths and ``l(u, v)`` is the length of the edge itself. Ollivier's
+    definition divides by the shortest-path distance between the two ends; the two agree on every edge
+    that is its own shortest path.
 
     Parameters
     ----------
     G : nx.Graph
         Input graph. Self-loops are dropped.
     alpha : float
-        Laziness parameter (mass kept at the node).
+        Laziness parameter in ``[0, 1]`` (mass kept at the node).
     base : float
         Base of the walk masses: neighbour ``x`` of ``u`` gets mass proportional to
-        ``base ** -(d(u, x) ** exp_power)``.
+        ``base ** -(l(u, x) ** exp_power)``, with ``l(u, x)`` the length of the edge to that neighbour.
     exp_power : float
-        Exponent of the walk masses. The default 0 gives uniform masses over the neighbours.
+        Exponent of the walk masses. The default 0 gives uniform masses over the neighbours. With
+        another value, GraphRicciCurvature falls back to uniform masses at any node whose summed
+        neighbour mass is below ``1e-7``; with ``1 / w`` lengths and ``exp_power=2`` that is a node
+        whose strongest weight is below about 0.25.
     method : str
         Transport method of GraphRicciCurvature.
     metric : {"inverse", "neglog", "raw"}
         Similarity-to-length map: ``"inverse"`` (default, new in 2.3.0) ``1 / w``; ``"neglog"``
         (the 2.2.0 default) ``-log(w)``; ``"raw"`` the weight itself. See ``_orc_distance_graph``.
+        ``"neglog"`` is meant for weights in ``(0, 1]``: a weight at or above 1 is clipped to length
+        ``1e-6``. Such an edge can read a curvature of the order of ``-1e5`` when it shares a node with
+        an edge of weight below 1, and weights that all exceed 1 collapse to one length.
 
     Returns
     -------
@@ -277,7 +320,7 @@ def compute_orc(
     -----
     Gain invariance. With ``metric="inverse"`` a common gain ``w -> c * w`` divides every length
     by ``c``. If the walk masses do not depend on the lengths (``exp_power=0``, any ``base``; or
-    ``base=1``), the transport cost and ``d(u, v)`` scale alike and the curvature is unchanged. This
+    ``base=1``), the transport cost and ``l(u, v)`` scale alike and the curvature is unchanged. This
     holds for the exact transport: ``method="OTD"``, and the default ``"OTDSinkhornMix"`` on every
     edge whose two endpoints do not both have 2000 or more neighbours (it switches to the
     regularised Sinkhorn solver only there). It also needs every length above GraphRicciCurvature's
@@ -285,10 +328,21 @@ def compute_orc(
     depend on the absolute lengths and invariance is lost. ``metric="neglog"`` adds ``-log(c)``
     to every length and is not gain-invariant.
 
+    Complete graphs. With uniform walk masses every edge of a complete graph that is its own
+    shortest path reads the same value, ``1 - |alpha - (1 - alpha) / (n - 1)|``, whatever its
+    weight (see ``docs/gain-invariance.md``).
+
+    Processes and threads. GraphRicciCurvature computes in a ``fork`` process pool; setting
+    ``HYPHI_ORC_SERIAL=1`` before ``hyphi`` is imported runs it in one process (as on Windows). The
+    library keeps its state in module globals, so calls from several threads run one after another.
+
     """
     G = _orc_distance_graph(_without_self_loops(G), metric)
-    orc = OllivierRicci(G, alpha=alpha, base=base, exp_power=exp_power, method=method)
-    orc.compute_ricci_curvature()
+    if G.number_of_edges() == 0:
+        return G.copy()  # nothing to transport; GraphRicciCurvature's process pool rejects an empty edge list
+    with _ORC_LOCK:
+        orc = OllivierRicci(G, alpha=alpha, base=base, exp_power=exp_power, method=method)
+        orc.compute_ricci_curvature()
     return orc.G
 
 
@@ -307,9 +361,6 @@ def compute_orc_vec(
 def extract_curvature_matrices(list_of_graphs: list[nx.Graph], curvature: str = "formanCurvature") -> np.ndarray:
     """
     Extract curvature adjacency matrices from a list of curvature-annotated graphs.
-
-    This centralizes the duplicated `nx.attr_matrix` logic from
-    HyperCCORRFRC.py, HyperCCORRAugFRC.py, and KuramotoFRC.py.
 
     Parameters
     ----------

@@ -21,8 +21,8 @@ import hyphi
 
 ## Expected behaviour
 
-What you expected to happen, and why (cite a formula, a reference, or a docstring if the
-behaviour is a correctness question rather than a crash).
+What you expected to happen, and why. For a wrong value, name the formula, the reference or the
+docstring.
 
 ## Actual behaviour
 

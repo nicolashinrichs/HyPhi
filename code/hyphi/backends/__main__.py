@@ -1,13 +1,12 @@
 """
 Command-line entry point: ``python -m hyphi.backends``.
 
-Reports the accelerators detected on this machine, the backends that are usable,
-the exact ``pip`` command to enable acceleration here, and an optional quick
-self-benchmark and parity check so a user can confirm in one command that their
-GPU path works and agrees with the CPU reference.
+Prints the accelerators and backends of this machine and the ``pip`` command that
+installs the matching one. ``--bench`` also compares the backends with the CPU reference
+and times them.
 
-    python -m hyphi.backends            # report capabilities and install hint
-    python -m hyphi.backends --bench    # also run a small parity + timing check
+    python -m hyphi.backends            # what this machine supports
+    python -m hyphi.backends --bench    # with a small comparison
 """
 
 from __future__ import annotations
@@ -51,7 +50,7 @@ def _bench() -> None:
 
 
 def main() -> None:
-    """Print the acceleration report and, with ``--bench``, a quick parity/timing check."""
+    """Print the report and, with ``--bench``, compare and time the backends."""
     ap = argparse.ArgumentParser(prog="python -m hyphi.backends")
     ap.add_argument("--bench", action="store_true", help="run a quick parity and timing check")
     args = ap.parse_args()

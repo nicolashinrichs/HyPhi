@@ -360,9 +360,7 @@ def _configure(config_obj: _CONFIG, *, project_name: str | None = None) -> None:
     _w = 95
     print("\n" + ("*" * _w + "\n") * 2 + "\n" + f"{PROJECT_NAME:^{_w}}" + "\n" * 2 + ("*" * _w + "\n") * 2)
 
-    # Note: configuration does NOT change the process working directory. All config paths under
-    # `config.paths` are resolved to absolute paths against PROJECT_ROOT above, so callers do not
-    # depend on the current working directory.
+    # The working directory does not change; the paths under `config.paths` are absolute.
     return
 
 
@@ -370,13 +368,9 @@ def resolve_loc_paths(experiment_config: dict[str, Any], root: str | Path | None
     """
     Anchor relative ``*_loc`` paths of a loaded experiment config on the project root.
 
-    :func:`hyphi.io.load_config` returns the raw TOML dict without resolving any paths, and the
-    per-experiment configs use relative input/output locations (e.g. ``result_loc = "./results"``).
-    Because :meth:`_CONFIG.init` no longer changes the working directory, those relative values would
-    otherwise resolve against the current directory. This rewrites every ``*_loc`` entry whose value
-    is a relative path string to an absolute path under ``root`` (the project root by default), in
-    place, and returns the same dict. Absolute paths and non-``*_loc`` keys are left untouched, so the
-    function is idempotent and safe to apply more than once.
+    :func:`hyphi.io.load_config` returns the paths as they stand in the TOML file (e.g.
+    ``result_loc = "./results"``). This function turns every relative ``*_loc`` path into an absolute path
+    under ``root``, in place. Absolute paths and other keys do not change.
 
     Parameters
     ----------

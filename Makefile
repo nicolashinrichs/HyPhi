@@ -1,9 +1,8 @@
 # ================================================
-# HyPhi — Makefile
+# HyPhi Makefile
 # ================================================
-# Provides standard entry points for reproducibility.
 
-.PHONY: help install test check lint typecheck format clean pipeline tutorial docs
+.PHONY: help install test check ci lint typecheck format clean pipeline tutorial docs assets
 .DEFAULT_GOAL := help
 
 help: ## Show available commands
@@ -16,9 +15,18 @@ install: ## Install all dependencies
 	uv sync --extra develop --extra notebook
 
 test: ## Run tests with coverage
-	uv run --extra develop pytest . --cov-report=html -v
+	uv run --extra develop pytest . --cov=hyphi --cov-report=html -v
 
-check: format typecheck lint ## Run format, typecheck, and lint checks
+check: format typecheck lint ## Run format, typecheck, and lint checks (reformats and fixes files)
+
+ci: ## Run the format, lint, type and test steps of the CI workflow; changes no file
+	uv run --extra develop ruff format --check code/hyphi code/tests
+	uv run --extra develop ruff check code/hyphi
+	uv run --extra develop ty check code/hyphi
+	uv run --extra develop pytest code/tests --cov=hyphi --cov-report=term-missing
+	HYPHI_ORC_SERIAL=1 uv run --extra develop pytest \
+		code/tests/test_curvature_inputs.py code/tests/test_gain_invariance.py \
+		code/tests/test_known_answers.py code/tests/test_orc_neglog.py code/tests/test_self_loops.py
 
 lint: ## Lint code with ruff
 	uv run --extra develop ruff check code/hyphi --fix
@@ -43,3 +51,6 @@ pipeline: ## Run the end-to-end curvature-entropy pipeline on a demo connectivit
 
 docs: ## Build the mkdocs site
 	uv run --extra docs mkdocs build
+
+assets: ## Draw the images of the README and the docs front page into docs/assets
+	uv run python scripts/readme_assets.py

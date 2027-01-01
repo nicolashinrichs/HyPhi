@@ -1,11 +1,9 @@
 """
-Public API for the modeling subpackage: curvature, entropy, windowing, and density.
+Curvature, entropy, windowing and density estimation.
 
-This surfaces the canonical pipeline pieces so they can be imported directly, for example
-``from hyphi.modeling import compute_frc, vec_entropy``. The Forman-Ricci flow
-(``forman_ricci_flow``) is exposed here as the canonical flow. The lower-level embedding and the
-Ollivier-Ricci flow helpers in ``curvatures.py`` are intentionally left out of this curated
-surface pending the flow-consolidation decision; import them by their full path if needed.
+The functions of the pipeline can be imported from here, for example
+``from hyphi.modeling import compute_frc, vec_entropy``. The graph embeddings and the Ollivier-Ricci flow
+are in ``hyphi.modeling.curvatures``.
 """
 
 # %% Imports
@@ -86,7 +84,7 @@ __all__ = [
     "fit_global_positive_linear_transform",
     # Density estimation
     "fit_kde",
-    # Ricci flow (canonical Forman flow)
+    # Ricci flow
     "forman_ricci_flow",
     "get_estimator",
     "get_quantiles",

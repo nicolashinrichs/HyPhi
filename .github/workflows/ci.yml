@@ -13,6 +13,7 @@ jobs:
   test:
     name: Test (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
+    timeout-minutes: 30 # the suite takes about two minutes; a hung process pool must not hold a runner
     strategy:
       fail-fast: false
       matrix:
@@ -30,19 +31,15 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Install dependencies
-        # --frozen: fail if uv.lock is out of sync with pyproject (e.g. a PR
-        # edits dependencies without regenerating the lock) instead of silently
-        # re-resolving.
+        # --frozen: install exactly the versions recorded in uv.lock, without
+        # resolving again. It does not check that the lock matches pyproject.
         run: uv sync --extra develop --extra sim --extra eeg --extra stats --extra parallel --extra knn --frozen
 
-      # Hard gate: formatting must be clean.
       - name: Check formatting
         run: uv run --extra develop ruff format --check code/hyphi code/tests
 
-      # Hard gate: no leaked personal data. Committed notebooks must have cleared outputs (executed
-      # cells leak the runner's environment / absolute home paths), and no tracked text may contain an
-      # absolute personal home path (use relative paths). Guards against re-introducing the kind of
-      # leak the sanitize-config-paths PR removed.
+      # Notebooks must have empty outputs, and no tracked text may contain an absolute path of a
+      # personal folder.
       - name: No leaked personal data
         run: |
           fail=0
@@ -59,8 +56,7 @@ jobs:
           [ "$fail" = 0 ] && echo "clean: no leaked personal data"
           exit "$fail"
 
-      # Hard gate: every module must import (catches missing deps / broken
-      # top-level code that the test suite might not exercise).
+      # Finds missing dependencies that the tests do not reach.
       - name: Import every module
         run: |
           uv run --extra develop python - <<'EOF'
@@ -80,17 +76,22 @@ jobs:
           print("all hyphi modules import")
           EOF
 
-      # Hard gate: the test suite must pass, with coverage reported.
       - name: Run tests with coverage
         run: uv run --extra develop pytest code/tests --cov=hyphi --cov-report=term-missing --cov-report=xml
 
-      # Hard gate: code/hyphi is lint-clean after the Bucket-A cleanup
-      # (scientific naming and complexity allowances live in the ruff config;
-      # bare TODOs are permitted, FIXME/XXX/HACK still fail). Keep it clean.
+      # The one-process Ollivier-Ricci path (the one Windows uses), run in this process.
+      - name: Ollivier-Ricci tests on the one-process path
+        env:
+          HYPHI_ORC_SERIAL: "1"
+        run: >-
+          uv run --extra develop pytest
+          code/tests/test_curvature_inputs.py code/tests/test_gain_invariance.py
+          code/tests/test_known_answers.py code/tests/test_orc_neglog.py code/tests/test_self_loops.py
+
+      # The ruff configuration in pyproject.toml allows scientific names, complex functions and TODOs.
       - name: Lint
         run: uv run --extra develop ruff check code/hyphi
 
-      # Hard gate: code/hyphi is type-clean; the unavoidable optional-import
-      # (plotly/seaborn) None-union false positives carry targeted ty: ignore.
+      # Optional imports (plotly, seaborn) carry a ty: ignore.
       - name: Type check
         run: uv run --extra develop ty check code/hyphi

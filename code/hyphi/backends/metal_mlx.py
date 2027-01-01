@@ -1,32 +1,14 @@
 """
 Apple Metal backend via MLX (Apple Silicon GPU, float32).
 
-MLX executes array operations on the Apple Metal GPU. The 1d Forman closed form
-(:mod:`hyphi.backends.base`) maps directly onto MLX: a reciprocal-sqrt per edge,
-two scatter-adds to accumulate the per-node sum, a gather, and a fused
-multiply-add.
+Computes the closed form of 1d Forman-Ricci curvature (:mod:`hyphi.backends.base`) on the
+Apple GPU. Metal has no float64 support, so the backend computes in float32 and returns
+float64. The relative error against the float64 reference is around 1e-6, and the absolute
+error grows with the curvature (a few 1e-3 where the curvature is of order 1e2).
 
-Precision regime (important for parity)
----------------------------------------
-The Metal GPU does not support float64 (``mx.array(..., dtype=mx.float64)`` on
-the GPU raises). This backend therefore computes in **float32** and copies the
-result back to a float64 host array. Parity against the float64 reference is
-exact only to float32 tolerance: expect a relative error around 1e-6 and an
-absolute error that scales with curvature magnitude (a few 1e-3 on edges whose
-curvature is order 1e2). This is documented, measured in
-``experiments/scripts/bench_curvature_backends.py``, and asserted with a
-float32-appropriate tolerance in the parity tests. Use this backend when
-throughput on large graph series matters more than float64 reproducibility; use
-the ``numpy`` backend when bit-level float64 parity is required.
-
-Determinism
------------
-The per-node accumulation is a parallel scatter-add, and float32 addition is not
-associative, so repeated runs on the same input can differ in the last bits
-(measured around 1e-6 relative, the float32 floor). This backend is therefore not
-bit-reproducible. For results that go into a paper's supplementary materials, use
-a float64 backend (``numpy`` or ``cupy``), which is deterministic; reserve this
-backend for throughput where a float32-level difference is acceptable.
+The sums run in parallel, and the order of float32 additions changes the last bits, so
+repeated runs can differ by about 1e-6 in relative terms. Use the ``numpy`` backend for
+numbers that have to be reproduced exactly, and this one for speed on large series.
 """
 
 from __future__ import annotations
@@ -44,7 +26,7 @@ __all__ = ["MlxBackend"]
 
 
 class MlxBackend(CurvatureBackend):
-    """Apple Metal GPU backend via MLX (float32). Implements the 1d notion."""
+    """Apple Metal backend via MLX (float32), for 1d curvature."""
 
     name = "mlx"
     device_kind = "metal"
@@ -71,8 +53,7 @@ class MlxBackend(CurvatureBackend):
         """
         Per-edge 1d Forman curvature on the Metal GPU (float32).
 
-        ``augmented`` is not implemented on this backend; the dispatcher routes
-        it to a float64 CPU backend. Raising here keeps the contract explicit.
+        ``augmented`` is not implemented here; the dispatcher uses the NumPy backend.
         """
         if method != "1d":
             raise NotImplementedError(

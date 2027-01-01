@@ -1,16 +1,9 @@
 """
 Hyperbolic embedding of multichannel signals.
 
-Embeds a multichannel signal (for example simulated Kuramoto phases or Watts-Strogatz-derived
-activity) into the Poincare ball: it builds a dissimilarity matrix between channels, finds a
-low-dimensional Euclidean configuration with metric MDS, then maps that configuration into the
-negatively curved Poincare ball through the exponential map at the origin.
-
-This is the lightweight, dependency-free embedding for simulated data. The full HEEGNet model
-(Li et al. 2026), with its two-stage DSMDBN moment alignment and Hyperbolic Horospherical
-Sliced-Wasserstein matching, is a deep network that needs a learning framework and is out of
-scope here; how far to take that integration (a replacement for the connectivity-to-graph step,
-a parallel alternative geometry, or a validation layer) is an open design decision.
+Computes the dissimilarity of the channels, finds Euclidean coordinates with metric MDS, and maps them
+into the Poincare ball with the exponential map at the origin. HEEGNet (Li et al. 2026), a deep network
+for such embeddings, is not part of HyPhi.
 """
 
 # %% Import
@@ -48,14 +41,10 @@ def hyperbolic_embedding(
     n_components : int
         Dimension of the embedding (2 for the Poincare disk).
     metric : {"correlation", "euclidean"}
-        Channel dissimilarity. ``"correlation"`` uses ``1 - |corr|``, so the magnitude of coupling
-        sets closeness (a strongly anti-correlated pair is treated as close, matching the
-        absolute-value convention the connectivity layer uses); ``"euclidean"`` runs MDS on the raw
-        channel vectors and is therefore sensitive to per-channel amplitude (standardize the signal
-        first if you want a scale-invariant embedding).
+        Channel dissimilarity. ``"correlation"`` uses ``1 - |corr|``, so a strongly anti-correlated pair
+        is close. ``"euclidean"`` uses the channel vectors themselves and depends on their amplitude.
     random_state : int
-        Seed for the MDS initialisation, for reproducibility (a fixed seed gives a fixed embedding
-        for a given scikit-learn version).
+        Seed for the MDS initialisation.
 
     Returns
     -------
@@ -87,8 +76,7 @@ def hyperbolic_embedding(
         raise ValueError(msg)
 
     if metric == "correlation":
-        # A constant (dead/flat) channel has zero variance, so its correlation is undefined (NaN);
-        # reject it loudly rather than let the NaN reach MDS as a cryptic "Input X contains NaN".
+        # The correlation of a constant channel is undefined.
         flat = np.flatnonzero(np.ptp(data, axis=1) == 0)
         if flat.size:
             msg = (

@@ -1,44 +1,27 @@
 """
-Curvature transformation for Graph Diffusion Distance (GDD) computation.
+Turn Forman-Ricci curvatures into edge weights for the graph diffusion distance (GDD).
 
-We want to compute graph diffusion distance (GDD) with the method of Hammond et
-al. (2013), but using Forman-Ricci curvature as the edge weights. Forman-Ricci
-curvature is signed (it takes both positive and negative values), whereas the
-GDD construction in :mod:`hyphi.modeling.curvatures` (via
-:func:`compute_laplacian_matrix` / :func:`heat_kernel_distance`) requires
-strictly positive edge weights. This module bridges the two.
+The distance of Hammond et al. (2013) needs positive edge weights
+(:func:`hyphi.modeling.curvatures.compute_laplacian_matrix`,
+:func:`hyphi.modeling.curvatures.heat_kernel_distance`), but Forman-Ricci curvature has both signs.
 
 The transform
 -------------
-Let ``c`` be an original Forman-Ricci curvature value. We first flip the sign,
+A curvature ``c`` first changes its sign,
 
     c_star = -c,
 
-and then apply one global affine map,
+and then goes through one affine map,
 
     c_tilde = a * c_star + b = -a * c + b,    with a > 0,
 
-where ``a`` (``scale``) and ``b`` (``shift``) are constants fitted ONCE from the
-pooled curvatures of the whole collection and then applied uniformly to every
-graph. By default ``a = 1`` and ``b`` is the smallest shift that keeps every
-transformed value strictly positive.
+where ``a`` (``scale``) and ``b`` (``shift``) are fitted once to the curvatures of all graphs and used for
+every graph, so the weights can be compared between graphs. By default ``a = 1`` and ``b`` is the smallest
+shift that makes every value positive (see ``eps`` below).
 
-Why these choices
------------------
-- **Sign flip.** More negative Forman-Ricci curvature corresponds to more
-  conductance, so we want a *larger* weight for a *more negative* curvature; the
-  flip ``c_star = -c`` makes the mapping monotonically increasing in conductance.
-- **Global fit.** The parameters are fitted across all curvatures of all networks
-  in the experiment at once, so the resulting weights stay comparable across the
-  collection (this is what the GDD heatmap / successive-GDD analyses rely on).
-- **Ordering preserved.** The affine map (after the sign flip, with ``a > 0``)
-  preserves the ordering of the transformed values.
-- **Strict positivity preserved.** ``b`` is chosen so the smallest transformed
-  weight is strictly positive rather than exactly zero (see ``eps`` below), which
-  the Laplacian/heat-kernel step requires.
-- **No rescaling for FRC.** The ``rescale`` option exists but must NOT be used for
-  Forman-Ricci curvatures: rescaling into an arbitrary range destroys the
-  interpretability of the curvature magnitudes, so ``rescale=None`` is the default.
+A more negative Forman-Ricci curvature means more conductance, hence the change of sign. The map keeps the
+order of the values. Use ``rescale=None`` (the default) for Forman-Ricci curvatures, because a rescaled
+curvature loses its meaning.
 
 Reference
 ---------
@@ -77,7 +60,7 @@ def fit_global_positive_linear_transform(
     rescale=None,
 ):
     """
-    Fit ONE global linear transform from the pooled curvatures of all matrices.
+    Fit one linear transform to the curvatures of all matrices.
 
     Transform:
         transformed = scale * sign * curvature + shift
@@ -92,16 +75,14 @@ def fit_global_positive_linear_transform(
         If True, use sign = -1.
         If False, use sign = +1.
     eps : float, default=1e-9
-        Used only when rescale is None, so the minimum transformed value is
-        strictly positive instead of exactly zero.
-    rescale : None or tuple(float, float), default=(1e-6, 1.0)
+        The smallest transformed value when rescale is None.
+    rescale : None or tuple(float, float), default=None
         If None:
             use scale = 1 and choose the smallest shift that makes all
             transformed values strictly positive.
         If (low, high):
             map the globally signed curvatures linearly into [low, high].
-            Requires 0 < low < high. Rescaling is not appropriate for
-            transforming Forman-Ricci curvatures!!!
+            Requires 0 < low < high. Do not rescale Forman-Ricci curvatures.
 
     Returns
     -------

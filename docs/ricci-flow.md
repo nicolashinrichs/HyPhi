@@ -1,15 +1,11 @@
 # Ricci-Flow Analysis
 
-    Last update:    June 4, 2026
     Status:         work in progress
 
 ***
 
-`hyphi` contains a standalone workflow script for Kuramoto-based PLV graph analysis with Forman curvature and Ricci flow:
-
-- `ricci_flow_analysis.py`
-
-The script is adapted to run from the project root (here, `HyPhi/`).
+The script `hyphi.modeling.ricci_flow_analysis` computes Forman curvature and Ricci flow on the PLV graphs of
+Kuramoto simulations. Run it from the project root.
 
 ## What The Script Does
 
@@ -28,7 +24,8 @@ For each time window:
 ### Required (directly or via config)
 
 - `--config` (default: `experiments/configs/CCORRconfig_001.toml`)
-- Run IDs (`--runs` or `num_kuramotos` in config)
+- Run IDs (`--runs`). Without `--runs` the script reads `num_kuramotos` from the config; the shipped
+  config lists the entry `"avg"` there, which is not a run ID, so pass `--runs` with it.
 - Phase location (`--phase-dir` or `kuramoto_loc` in config)
 - Target windows (`--target-windows` or `kuramoto_time` in config)
 
@@ -56,13 +53,13 @@ Optional outputs (if `--save-graphs`):
 Optional visualization (if `--enable-visualization`):
 - PNGs via `curvature_visualization.py`
 
-## Core Functions (quick map)
+## Core Functions
 
 - `simulate_missing_phase_files`: generate missing phase trajectories with existing Kuramoto simulation code.
 - `load_phase_windows` / `phase_windows_from_array`: normalize phase arrays into per-window matrices.
 - `build_merged_plv_graph`: build merged PLV graph per window.
 - `forman_ricci_flow`: iterative Forman-based Ricci-flow update loop.
-- `main`: orchestrates load/simulate -> graph build -> curvature -> flow -> save.
+- `main`: runs all steps.
 
 ## Performance Notes
 
@@ -79,7 +76,10 @@ Main speed controls:
 
 ## Example Commands
 
-### 1) Fast smoke test (1 window, 1 run)
+The examples simulate the phases they need, which takes the `sim` extra (`pip install "hyphi[sim]"`),
+and write them to the folder `data_8node`, which the first run creates.
+
+### 1) One window, one run
 ```bash
 uv run python -m hyphi.modeling.ricci_flow_analysis \
   --runs 1 \

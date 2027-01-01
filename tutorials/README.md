@@ -1,12 +1,12 @@
 # `HyPhi` tutorials
 
-This directory contains supplementary documentation and tutorial material intended to help users understand and apply the HyPhi pipeline.
+Tutorials for the HyPhi pipeline.
 
 ---
 
 ## 01_quickstart.py
 
-The file [01_quickstart.py](01_quickstart.py) is an executable [marimo](https://marimo.io) notebook that walks through the canonical HyPhi workflow on a shipped 8-subject Kuramoto connectome: config, adjacency loading, Forman-Ricci curvature, entropy estimation, and a basic network plot. Run it with `make tutorial`.
+The file [01_quickstart.py](01_quickstart.py) is a [marimo](https://marimo.io) notebook that runs the HyPhi workflow on the eight shipped Kuramoto connectome simulations: config, adjacency loading, Forman-Ricci curvature, entropy estimation, and a network plot. Run it with `make tutorial`.
 
 ## 02_dual_eeg_pipeline.md
 
@@ -25,20 +25,4 @@ It demonstrates:
 - Computing Forman-Ricci curvature
 - Interpreting curvature dynamics over time
 
-This tutorial complements the synthetic example in [experiments](../experiments) by illustrating how the same geometric tools are applied to empiric data structures.
-
----
-
-## Intended Use
-
-The materials in this directory are not required to run the core pipeline but are recommended for:
-
-- First-time users
-- Readers who come from a neuroscience background
-- Reproducing figures and analyses used in manuscripts
-
----
-
-## Scope
-
-Files in `tutorials` may evolve independently of the core pipeline and include explanatory material, protocols, and exploratory analyses.
+The scripts in [experiments](../experiments) apply the same functions to simulated and recorded data.

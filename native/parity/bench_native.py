@@ -1,50 +1,33 @@
-"""Parity and timing harness for the ``hyphi_native`` 1d Forman-Ricci kernel.
+"""Compare the ``hyphi_native`` extension with NumPy, and time it.
 
-This is a runnable gate, not a demo. When the compiled extension ``hyphi_native``
-is importable, it builds a panel of weighted Watts-Strogatz graphs, computes the
-1d Forman-Ricci curvature on every compiled-in device (always ``cpu``; plus
-``cuda`` if :func:`hyphi_native.has_cuda` and ``metal`` if
-:func:`hyphi_native.has_metal`), compares each result to a pure-NumPy closed-form
-reference computed independently in this file, and ASSERTS the device's parity
-tolerance. It then prints a markdown parity and timing table. If the extension is
-not importable, it prints a clear "not built" message and exits 0 (a missing
-optional accelerator is not a test failure).
-
-The math (node weights = 1), reproduced here as the reference oracle::
+Computes 1d Forman-Ricci curvature on weighted Watts-Strogatz graphs with every
+compiled device and with the formula in NumPy::
 
     inv_sqrt[k] = 1 / sqrt(we[k])
     S[v]        = sum of inv_sqrt[k] over all edges k incident to node v
     curv[k]     = 4 - sqrt(we[k]) * (S[ei[k]] + S[ej[k]])
 
-This pure-NumPy reference is itself the same expression the validated
-``hyphi.backends.cpu_numpy`` backend uses, which is gated bit-for-bit against
-``GraphRicciCurvature.FormanRicci(method="1d")`` in the main package tests; this
-harness therefore chains the native core to the published reference.
+The largest absolute error has to stay below the tolerance of the device:
 
-Precision regimes (asserted tolerances):
+==========  ===============  =========
+device      dtype            tolerance
+==========  ===============  =========
+cpu         float64          1e-10
+cuda        float64          1e-10
+metal       float32          1e-3
+==========  ===============  =========
 
-==========  ===============  ====================================
-device      compute dtype    max abs err gate vs the NumPy oracle
-==========  ===============  ====================================
-cpu         float64          < 1e-10  (exact, ~1e-13 in practice)
-cuda        float64          < 1e-10  (exact; double atomicAdd noise)
-metal       float32          < 1e-3   (float32, ~1e-6 relative)
-==========  ===============  ====================================
-
-The CUDA and Metal paths are a reference implementation: they have not been
-compiled or validated on the authoring machine. This harness is what RUNS and
-ASSERTS them once the extension is built with the corresponding accelerator on the
-target hardware; it never fabricates numbers for a device that is not present.
+The results are printed as a Markdown table. Without the extension the script prints
+how to build it and exits with 0.
 
 Usage
 -----
-Build the extension, then run this file::
+::
 
     pip install ./native
     python native/parity/bench_native.py
 
-To exercise an accelerator path, build with it enabled (see ``native/README.md``)
-on hardware that has the device, then run this file again.
+``native/README.md`` shows how to build for CUDA or Metal.
 """
 
 from __future__ import annotations
@@ -55,14 +38,10 @@ import time
 import networkx as nx
 import numpy as np
 
-#: Per-device maximum-absolute-error gates. float64 paths are exact to ~1e-13; the
-#: 1e-10 gate leaves margin for GPU atomic-add reordering. Metal is float32, so its
-#: gate is the looser 1e-3 (relative error ~1e-6 scaled by curvature magnitude).
+#: Largest absolute error allowed per device.
 TOLERANCES: dict[str, float] = {"cpu": 1e-10, "cuda": 1e-10, "metal": 1e-3}
 
-#: Watts-Strogatz panel: (n_nodes, k_neighbors, rewire_p, seed). Sizes and rewiring
-#: probabilities are varied so parity is checked across edge counts and weight
-#: distributions, not a single lucky graph.
+#: The Watts-Strogatz graphs: (n_nodes, k_neighbors, rewire_p, seed).
 PANEL: list[tuple[int, int, float, int]] = [
     (64, 4, 0.1, 0),
     (256, 6, 0.2, 1),
@@ -84,15 +63,13 @@ def build_weighted_ws(n: int, k: int, p: float, seed: int) -> nx.Graph:
     p : float
         Rewiring probability.
     seed : int
-        Seed for both the graph construction and the edge weights, so the panel
-        is reproducible.
+        Seed for the graph and for the edge weights.
 
     Returns
     -------
     networkx.Graph
         Undirected graph with a strictly positive ``"weight"`` on every edge,
-        drawn uniformly from ``[0.1, 1.0]`` (the open-ended lower bound keeps
-        ``1 / sqrt(w)`` finite and mirrors a normalized connectivity weight).
+        drawn uniformly from ``[0.1, 1.0]``.
     """
     g = nx.connected_watts_strogatz_graph(n, k, p, tries=200, seed=seed)
     rng = np.random.default_rng(seed)
@@ -102,7 +79,7 @@ def build_weighted_ws(n: int, k: int, p: float, seed: int) -> nx.Graph:
 
 
 def graph_to_soa(graph: nx.Graph) -> tuple[int, np.ndarray, np.ndarray, np.ndarray]:
-    """Flatten a NetworkX graph to the native kernel's SoA inputs.
+    """Turn a NetworkX graph into the input arrays of the extension.
 
     Parameters
     ----------
@@ -137,7 +114,7 @@ def graph_to_soa(graph: nx.Graph) -> tuple[int, np.ndarray, np.ndarray, np.ndarr
 def forman_1d_reference(
     n_nodes: int, ei: np.ndarray, ej: np.ndarray, we: np.ndarray
 ) -> np.ndarray:
-    """Pure-NumPy float64 closed-form oracle for 1d Forman-Ricci curvature.
+    """1d Forman-Ricci curvature from the formula, in NumPy float64.
 
     Parameters
     ----------
@@ -172,8 +149,7 @@ def time_call(fn, repeats: int = 5) -> tuple[np.ndarray, float]:
     fn : callable
         Zero-argument callable returning a NumPy array.
     repeats : int
-        Number of timed repetitions; the minimum wall time is reported (the
-        least-noisy estimate of the compute cost).
+        Number of timed repetitions; the shortest wall time is returned.
 
     Returns
     -------
@@ -202,14 +178,12 @@ def devices_to_test(module) -> list[str]:
 
 
 def main() -> int:
-    """Run the parity panel, assert tolerances, and print a markdown table.
+    """Compare every device on every graph and print the table.
 
     Returns
     -------
     int
-        Process exit code: 0 when the extension is missing (a non-failure) or when
-        every device passes its tolerance gate; 1 if any compiled-in device fails
-        parity.
+        0 if every device stays below its tolerance or the extension is missing, else 1.
     """
     try:
         import hyphi_native
@@ -247,8 +221,7 @@ def main() -> int:
                     lambda d=device: hyphi_native.forman_1d(n_nodes, ei, ej, we, device=d)
                 )
             except RuntimeError as exc:
-                # A compiled-in device whose hardware is absent at runtime raises;
-                # report it as a skip rather than a parity failure.
+                # A compiled device without its hardware raises: skip it.
                 rows.append((graph_label, device, n_edges, float("nan"), float("nan"),
                              f"SKIP ({exc})"))
                 continue
@@ -263,7 +236,6 @@ def main() -> int:
 
     if not all_passed:
         print("\nPARITY FAILED: at least one device exceeded its tolerance gate.")
-        # Hard assertion so a CI invocation fails loudly, never silently.
         assert all_passed, "native parity gate failed; see the table above"
         return 1
 
@@ -272,7 +244,7 @@ def main() -> int:
 
 
 def _print_table(rows: list[tuple[str, str, int, float, float, str]]) -> None:
-    """Print the parity and timing results as a markdown table."""
+    """Print the errors and timings as a Markdown table."""
     print("| graph | device | edges | max abs err | best ms | result |")
     print("|-------|--------|-------|-------------|---------|--------|")
     for graph_label, device, n_edges, err, ms, status in rows:

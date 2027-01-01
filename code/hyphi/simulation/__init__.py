@@ -1,10 +1,9 @@
 """
-Public API for the simulation subpackage: Kuramoto dynamics, small-world graphs, ground truth.
+Simulated data: Kuramoto oscillators, small-world graphs, and two coupled brains.
 
-These are the ground-truth generators HyPhi uses to validate the curvature-entropy detector
-against a known synchronization transition. ``gen_weighted_sw`` is re-exported from
-``graph_simulations`` (the module that also carries the time-varying generators); the connectome
-delayed-Kuramoto functions are public API stubs that the ground-truth baseline work fills in.
+Each simulation has a known transition or a known coupling, which the curvature entropy can be compared
+with. ``gen_weighted_sw`` comes from ``graph_simulations``, which also has the time-varying generators.
+The connectome delayed-Kuramoto functions and the JAX Kuramoto simulator need the ``sim`` extra.
 """
 
 # %% Imports
@@ -47,7 +46,7 @@ __all__ = [
     "get_plv_graphs",
     "get_plv_matrix",
     "kuramoto_test_sim",
-    # Connectome and sweeps (ground truth)
+    # Connectome and sweeps
     "load_connectome",
     "run_delayed_kuramoto",
     "run_ws_sweep",
@@ -55,4 +54,17 @@ __all__ = [
     # Kuramoto oscillator dynamics
     "simulate_kuramoto",
 ]
+_JAX_NAMES = {"get_avg_plv", "get_plv_graphs", "get_plv_matrix", "kuramoto_test_sim", "simulate_kuramoto"}
 __all__ = [_n for _n in __all__ if _n in globals()]  # without the sim extra the JAX names are absent
+
+
+def __getattr__(name: str):
+    """
+    Name the extra when a JAX-based simulator is asked for without JAX installed.
+
+    ``from hyphi.simulation import simulate_kuramoto`` shows Python's own "cannot import name"
+    message; an import from ``hyphi.simulation.kuramoto_simulations`` names the extra again.
+    """
+    if name in _JAX_NAMES:
+        raise AttributeError(f"hyphi.simulation.{name} needs JAX. Install it with: pip install 'hyphi[sim]'")
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

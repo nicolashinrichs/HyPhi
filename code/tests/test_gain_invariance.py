@@ -2,15 +2,14 @@
 
 A uniform gain multiplies every edge weight by the same ``c > 0``. The defaults (1d Forman,
 augmented Forman with area faces, Ollivier-Ricci with ``1 / w`` lengths and uniform walk masses)
-must not change; neglog Ollivier-Ricci and unit-face augmented Forman must change, so the
-documentation stays honest. On binary graphs every option must agree with GraphRicciCurvature.
+must not change; neglog Ollivier-Ricci and unit-face augmented Forman must change, as documented. On
+binary graphs every option must agree with the unweighted value. The expected values come from the
+reference implementations of ``tests/reference``.
 """
 
 import networkx as nx
 import numpy as np
 import pytest
-from GraphRicciCurvature.FormanRicci import FormanRicci
-from GraphRicciCurvature.OllivierRicci import OllivierRicci
 from hyphi import backends
 from hyphi.analyses import prune_graph_by_weight
 from hyphi.benchmarks import curvature_entropy_matrix
@@ -23,6 +22,8 @@ from hyphi.simulation.interbrain_noise import (
     population_correlation,
     proportional_threshold,
 )
+
+from .reference import forman, ollivier
 
 GAINS = [0.05, 0.5, 3.0, 40.0]
 # Every registered estimator that scores a curvature distribution ("kde" is an alias of "kde_plugin").
@@ -68,6 +69,11 @@ def _frc(g):
     return extract_curvatures(compute_frc(g, method="1d"))
 
 
+def _on_edges(g, matrix):
+    """Values of a reference matrix in the edge order of g (nodes 0 to n - 1)."""
+    return np.array([matrix[u, v] for u, v in g.edges()])
+
+
 # --- binary graphs -------------------------------------------------------------
 
 
@@ -75,43 +81,39 @@ def _frc(g):
 def test_orc_binary_graph_matches_unweighted_reference(metric):
     """All weights 1: every metric gives the unweighted Ollivier-Ricci curvature, not 0 (the 2.2.0 neglog bug)."""
     g = _binary_karate()
-    ref = OllivierRicci(g.copy(), method="OTD", exp_power=0)
-    ref.compute_ricci_curvature()
-    expected = extract_curvatures(ref.G, "ricciCurvature")
+    expected = _on_edges(g, ollivier.ollivier_ricci(ollivier.edge_lengths(nx.to_numpy_array(g), "raw")))
     got = _orc(g, metric=metric)
     assert np.abs(got).max() > MIN_CURVATURE
-    assert np.allclose(got, expected, atol=INVARIANT_TOL)
+    assert np.allclose(got, expected, rtol=0, atol=INVARIANT_TOL)
 
 
 @pytest.mark.parametrize("face_weight", ["area", "unit"])
 def test_afrc_binary_graph_matches_reference(face_weight):
-    """Area and unit faces coincide on binary graphs and equal GraphRicciCurvature's augmented FRC."""
+    """Area and unit faces coincide on binary graphs and equal 4 - deg(u) - deg(v) + 3 * (triangles on the edge)."""
     g = _binary_karate()
-    ref = FormanRicci(g.copy(), method="augmented")
-    ref.compute_ricci_curvature()
-    expected = extract_curvatures(ref.G)
+    a = nx.to_numpy_array(g)
+    expected = _on_edges(g, forman.forman_augmented_unweighted(a))
     assert np.array_equal(_afrc(g, face_weight=face_weight), expected)
     assert np.allclose(
-        backends.forman_curvature(g, "augmented", backend="numpy", face_weight=face_weight), expected, atol=TOL
+        backends.forman_curvature(g, "augmented", backend="numpy", face_weight=face_weight),
+        expected,
+        rtol=0,
+        atol=TOL,
     )
-    a = nx.to_numpy_array(g)
-    assert np.allclose(np.sort(augmented_forman(a, face_weight)[2]), np.sort(expected), atol=TOL)
+    assert np.allclose(np.sort(augmented_forman(a, face_weight)[2]), np.sort(expected), rtol=0, atol=TOL)
 
 
 def test_frc_1d_unchanged_against_reference():
     """1d Forman is the reference value on a weighted graph (no face weight enters)."""
     g = _weighted()
-    ref = FormanRicci(g.copy(), method="1d")
-    ref.compute_ricci_curvature()
-    assert np.allclose(_frc(g), extract_curvatures(ref.G), atol=TOL)
+    assert np.allclose(_frc(g), _on_edges(g, forman.forman_ricci(nx.to_numpy_array(g))), rtol=0, atol=TOL)
 
 
 def test_unit_faces_reproduce_the_reference_on_weighted_graphs():
-    """face_weight='unit' is GraphRicciCurvature's augmented FRC (the 2.2.0 value)."""
+    """face_weight='unit' is the augmented FRC of Samal et al. (2018) with unit faces (the 2.2.0 value)."""
     g = _weighted()
-    ref = FormanRicci(g.copy(), method="augmented")
-    ref.compute_ricci_curvature()
-    assert np.allclose(_afrc(g, face_weight="unit"), extract_curvatures(ref.G), atol=TOL)
+    expected = _on_edges(g, forman.forman_ricci(nx.to_numpy_array(g), "unit"))
+    assert np.allclose(_afrc(g, face_weight="unit"), expected, rtol=0, atol=TOL)
 
 
 def test_area_faces_node_curvature_is_the_mean_of_incident_edges():
@@ -129,11 +131,9 @@ def test_compute_forman_curvature_uses_the_face_weight():
     d = np.sqrt(((x[:, None] - x[None]) ** 2).sum(-1))
     cut = 0.5
     unit, g = compute_forman_curvature(d, threshold=cut, face_weight="unit")
-    ref = FormanRicci(nx.from_numpy_array(np.where(d > cut, 0, d)), method="augmented")
-    ref.compute_ricci_curvature()
-    assert np.allclose(unit, extract_curvatures(ref.G), atol=TOL)
+    assert np.allclose(unit, _on_edges(g, forman.forman_ricci(np.where(d > cut, 0, d), "unit")), rtol=0, atol=TOL)
     area, _ = compute_forman_curvature(d, threshold=cut)
-    assert np.allclose(area, extract_curvatures(compute_afrc(g)), atol=TOL)
+    assert np.allclose(area, extract_curvatures(compute_afrc(g)), rtol=0, atol=TOL)
 
 
 # --- invariant under a uniform gain ---------------------------------------------
@@ -143,7 +143,7 @@ def test_compute_forman_curvature_uses_the_face_weight():
 def test_orc_inverse_is_gain_invariant(c):
     """1 / w lengths with uniform masses (exp_power=0): invariant, exact transport."""
     g = _weighted()
-    assert np.allclose(_orc(_scaled(g, c)), _orc(g), atol=INVARIANT_TOL)
+    assert np.allclose(_orc(_scaled(g, c)), _orc(g), rtol=0, atol=INVARIANT_TOL)
 
 
 @pytest.mark.parametrize("c", GAINS)
@@ -152,7 +152,7 @@ def test_orc_inverse_is_gain_invariant_with_default_method(c):
     g = _weighted(n=16, k=4)
     k0 = extract_curvatures(compute_orc(g), "ricciCurvature")
     kc = extract_curvatures(compute_orc(_scaled(g, c)), "ricciCurvature")
-    assert np.allclose(kc, k0, atol=INVARIANT_TOL)
+    assert np.allclose(kc, k0, rtol=0, atol=INVARIANT_TOL)
 
 
 @pytest.mark.parametrize("c", GAINS)
@@ -160,7 +160,7 @@ def test_orc_inverse_is_gain_invariant_with_base_one(c):
     """base=1 also gives uniform masses, whatever exp_power."""
     g = _weighted()
     assert np.allclose(
-        _orc(_scaled(g, c), base=1.0, exp_power=2.0), _orc(g, base=1.0, exp_power=2.0), atol=INVARIANT_TOL
+        _orc(_scaled(g, c), base=1.0, exp_power=2.0), _orc(g, base=1.0, exp_power=2.0), rtol=0, atol=INVARIANT_TOL
     )
 
 
@@ -168,20 +168,20 @@ def test_orc_inverse_is_gain_invariant_with_base_one(c):
 def test_afrc_area_is_gain_invariant(c):
     """Area faces: invariant, through every entry point."""
     g = _weighted()
-    assert np.allclose(_afrc(_scaled(g, c)), _afrc(g), atol=INVARIANT_TOL)
+    assert np.allclose(_afrc(_scaled(g, c)), _afrc(g), rtol=0, atol=INVARIANT_TOL)
     for backend in ("numpy", "networkx"):  # networkx falls back to the numpy kernel for area faces
         k0 = backends.forman_curvature(g, "augmented", backend=backend)
         kc = backends.forman_curvature(_scaled(g, c), "augmented", backend=backend)
-        assert np.allclose(kc, k0, atol=INVARIANT_TOL)
+        assert np.allclose(kc, k0, rtol=0, atol=INVARIANT_TOL)
 
 
 @pytest.mark.parametrize("c", GAINS)
 def test_frc_1d_is_gain_invariant(c):
     """1d Forman with unit node weights: invariant."""
     g = _weighted()
-    assert np.allclose(_frc(_scaled(g, c)), _frc(g), atol=INVARIANT_TOL)
+    assert np.allclose(_frc(_scaled(g, c)), _frc(g), rtol=0, atol=INVARIANT_TOL)
     k0 = backends.forman_curvature(g, "1d", backend="numpy")
-    assert np.allclose(backends.forman_curvature(_scaled(g, c), "1d", backend="numpy"), k0, atol=INVARIANT_TOL)
+    assert np.allclose(backends.forman_curvature(_scaled(g, c), "1d", backend="numpy"), k0, rtol=0, atol=INVARIANT_TOL)
 
 
 @pytest.mark.parametrize("c", GAINS)

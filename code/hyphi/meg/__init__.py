@@ -1,12 +1,10 @@
 """
-MEG hyperscanning support: FIF input and phase-based connectivity.
+MEG hyperscanning: FIF input and phase-based connectivity.
 
-MEG records fast oscillations like EEG, so the phase-to-PLV path transfers directly through the
-shared preprocessing adapter; this subpackage adds FIF input (via MNE) and the volume-conduction
-robust weighted phase-lag index. Source-space node definitions are supported through MNE's
-inverse pipeline (feed source-estimate time courses to the connectivity functions like sensor
-channels). MNE is imported lazily inside ``load_fif``, so importing this subpackage (and
-``import hyphi``) stays fast; MNE loads only when a FIF file is read.
+MEG records fast oscillations like EEG, so phases and PLV graphs come from
+:mod:`hyphi.preprocessing`. This subpackage adds FIF input through MNE and the weighted phase-lag index,
+which ignores zero-lag coupling. Time courses of sources can be used like sensor channels. MNE is
+imported when a FIF file is read.
 """
 
 # %% Imports

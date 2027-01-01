@@ -30,6 +30,8 @@ from pathlib import Path
 
 import numpy as np
 
+from hyphi._optional import needs_extra
+
 # %% Set global vars & paths >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o
 # The connectome W (and the tract matrix) is a square 2D adjacency matrix.
 _CONNECTOME_NDIM = 2
@@ -55,7 +57,7 @@ def load_connectome(pickle_path: str) -> tuple[np.ndarray, np.ndarray, list[str]
     Returns
     -------
     tuple
-        ``(W, tract, roi_names)`` — connectivity matrix, tract lengths, region labels.
+        ``(W, tract, roi_names)``: connectivity matrix, tract lengths, region labels.
 
     """
     with Path(pickle_path).open("rb") as f:
@@ -98,7 +100,7 @@ def create_virtual_partner_connectome(
     Returns
     -------
     tuple
-        ``(W_vir, D_vir)`` — expanded 2Nx2N matrices.
+        ``(W_vir, D_vir)``, the 2Nx2N matrices.
 
     """
     n = W.shape[0]
@@ -147,13 +149,12 @@ def setup_delayed_kuramoto(
     Parameters
     ----------
     W : np.ndarray
-        Connectivity weight matrix (N x N single-brain, 2N x 2N for dual-brain). Must be square,
-        symmetric, and finite. It is spectrally normalized (divided by its largest eigenvalue) so
-        ``c_intra`` is a scale-free coupling strength independent of the connectome's magnitude.
+        Connectivity weight matrix (N x N for one brain, 2N x 2N for two). Must be square, symmetric,
+        and finite. It is divided by its largest eigenvalue, so ``c_intra`` does not depend on the scale
+        of the connectome.
     tract : np.ndarray
-        Tract lengths matrix (same shape as ``W``), in metres. Zero-length tracts give zero delay
-        (instantaneous coupling): this is the intended model for inter-brain links, which are
-        coupled in weight but carry no conduction delay.
+        Tract lengths matrix (same shape as ``W``), in metres. A length of zero gives no delay, as for
+        the links between two brains.
     omega : np.ndarray
         Natural frequencies of the oscillators (length ``W.shape[0]``).
     c_intra : float
@@ -161,16 +162,14 @@ def setup_delayed_kuramoto(
     velocity : float
         Axonal velocity in m/s (must be positive).
     noise_strength : float
-        Diffusion coefficient D of the additive phase noise (the reference's "Dirac delta noise
-        strength"); applied in :func:`run_delayed_kuramoto` as a Wiener increment.
+        Diffusion coefficient D of the additive phase noise (see :func:`run_delayed_kuramoto`).
     seed : int
         Random seed.
 
     Returns
     -------
     object
-        Configured DDE solver. The seeded rng and the noise strength travel on the solver so the
-        run function keeps its signature.
+        Configured DDE solver, which also holds the random generator and the noise strength.
 
     Raises
     ------
@@ -185,13 +184,13 @@ def setup_delayed_kuramoto(
 
         d(theta_i)/dt = omega_i + c_intra * sum_j W_ji * sin(theta_j(t - delay_ij) - theta_i(t))
 
-    where ``delay_ij = tract_ij / velocity`` and ``W`` is spectrally normalized. A connection is
-    included whenever ``W_ji != 0`` (a zero delay is a valid instantaneous term), following the
-    Dumas et al. (2012) anatomical-connectivity formulation (see the module docstring).
+    where ``delay_ij = tract_ij / velocity`` and ``W`` is divided by its largest eigenvalue. Every
+    connection with ``W_ji != 0`` enters, also one without a delay. The model follows Dumas et al. (2012).
 
     """
-    from jitcdde import jitcdde, t, y  # noqa: PLC0415 (lazy: keep the DDE compile stack out of import hyphi)
-    from symengine import sin  # noqa: PLC0415 (lazy: keep the DDE compile stack out of import hyphi)
+    with needs_extra("sim"):  # imported when needed
+        from jitcdde import jitcdde, t, y  # noqa: PLC0415
+        from symengine import sin  # noqa: PLC0415
 
     w = np.asarray(W, dtype=float)
     tract_arr = np.asarray(tract, dtype=float)
@@ -220,13 +219,12 @@ def setup_delayed_kuramoto(
     if eig_max <= 0:
         msg = "W has no positive eigenvalue, so it cannot be spectrally normalized (is it all-zero?)."
         raise ValueError(msg)
-    w = w / eig_max  # scale-free c_intra: dynamics no longer depend on the connectome's magnitude
-    delays = tract_arr / velocity  # conduction delay (seconds) per connection; 0 for instantaneous links
+    w = w / eig_max  # the dynamics do not depend on the scale of W
+    delays = tract_arr / velocity  # conduction delay in seconds
 
     def rhs():
         for i in range(n_osc):
-            # Include every weighted connection; a zero delay is a valid instantaneous coupling term
-            # (the inter-brain links in the dual-brain model are coupled but carry no conduction delay).
+            # Every connection with a weight, also those without a delay (the links between two brains).
             coupling = sum(
                 c_intra * float(w[j, i]) * sin(y(j, t - float(delays[i, j])) - y(i))
                 for j in range(n_osc)
@@ -241,7 +239,7 @@ def setup_delayed_kuramoto(
     solver.set_integration_parameters(rtol=0, atol=1e-5)
     max_delay = float(delays.max()) if delays.size else 0.0
     solver.integrate_blindly(max(max_delay, 0.01), 0.01)
-    # The noise configuration travels with the solver so run_delayed_kuramoto keeps its signature.
+    # For run_delayed_kuramoto.
     solver.hyphi_noise_strength = float(noise_strength)  # ty: ignore[unresolved-attribute]
     solver.hyphi_rng = rng  # ty: ignore[unresolved-attribute]
     return solver
@@ -271,10 +269,8 @@ def run_delayed_kuramoto(
     t_skip : float
         Seconds of initial transient to discard (must be shorter than the horizon).
     n_per_brain : int or None
-        For a dual-brain run, the number of oscillators per brain (``n_osc / 2``); the order
-        parameter is then the per-brain average ``(rA + rB) / 2`` over oscillators ``[0:n_per_brain]``
-        and ``[n_per_brain:]``, matching the reference. When ``None`` (single brain), the order
-        parameter is the global mean over all oscillators.
+        For two brains, the number of oscillators per brain (``n_osc / 2``). The order parameter is then
+        the mean of the two brains, ``(rA + rB) / 2``. ``None`` for one brain.
 
     Returns
     -------
@@ -286,8 +282,7 @@ def run_delayed_kuramoto(
     ------
     ValueError
         If ``dt`` or ``t_max`` is not positive; if ``n_per_brain`` is given but ``2 * n_per_brain``
-        does not equal ``n_osc``; or if ``t_skip`` is not shorter than the simulated horizon (which
-        would leave no samples).
+        does not equal ``n_osc``; or if ``t_skip`` is not shorter than the simulated horizon.
 
     Notes
     -----
@@ -307,7 +302,7 @@ def run_delayed_kuramoto(
         raise ValueError(msg)
 
     start = float(getattr(solver, "t", 0.0))
-    # Sample strictly ahead of the solver's current time so every integration step advances.
+    # Times after the current time of the solver.
     n_steps = max(1, round(t_max / dt))
     times = start + np.arange(1, n_steps + 1) * dt
     horizon = n_steps * dt
@@ -319,14 +314,13 @@ def run_delayed_kuramoto(
     rng = getattr(solver, "hyphi_rng", None)
     if rng is None:
         rng = np.random.default_rng(0)
-    # One segment (global r) for a single brain; two equal halves (per-brain r, averaged) for a dyad.
+    # One segment for one brain, two equal halves for two.
     segments = (slice(None),) if n_per_brain is None else (slice(0, n_per_brain), slice(n_per_brain, None))
 
     theta_history = np.empty((len(times), n_osc), dtype=float)
     order_parameters = np.empty(len(times), dtype=float)
     with warnings.catch_warnings():
-        # Dense sampling (dt finer than the adaptive step) makes jitcdde interpolate within an already
-        # accepted step and warn; verified benign (the integration always advances), so silence the flood.
+        # jitcdde warns when dt is smaller than its adaptive step and it interpolates; this does no harm.
         warnings.filterwarnings(
             "ignore", message="The target time is smaller than the current time", category=UserWarning
         )
@@ -379,7 +373,7 @@ def run_ws_sweep(
     Returns
     -------
     tuple
-        ``(pt, Hreps, Qreps)`` — probability grid, entropy array, quantile array.
+        ``(pt, Hreps, Qreps)``: probability grid, entropy array, quantile array.
         Shapes: ``pt (t_rez,)``, ``Hreps (n_reps, t_rez)``, ``Qreps (n_reps, t_rez, 5)``.
 
     """

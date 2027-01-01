@@ -1,12 +1,10 @@
 """
-hyphi.backends: pluggable accelerator backends for discrete-curvature kernels.
+Backends for Forman-Ricci curvature on the CPU and on GPUs.
 
-One vectorized kernel, several devices. The geometric core of HyPhi (Forman-Ricci
-curvature on a time series of inter-brain graphs) reduces, for the 1d notion, to
-a closed form that runs unchanged on NumPy (CPU, float64), CuPy (NVIDIA CUDA,
-float64) and MLX (Apple Metal, float32). This package exposes a single dispatch
-point over those backends with capability-based auto-selection, graceful
-fallback to the reference implementation, and per-machine install hints.
+1d Forman-Ricci curvature has a closed form of a few array operations, which runs on
+NumPy (CPU, float64), CuPy (NVIDIA CUDA, float64) and MLX (Apple Metal, float32).
+:func:`forman_curvature` computes it on the selected backend and uses NumPy for what a
+backend does not implement.
 
 Quick start
 -----------
@@ -20,8 +18,8 @@ Quick start
 
 Backend selection precedence for ``backend=None``:
 1. the ``HYPHI_BACKEND`` environment variable, if set;
-2. otherwise ``"numpy"`` (the safe float64 default).
-Pass ``backend="auto"`` to opt into the fastest accelerator available here.
+2. otherwise ``"numpy"``.
+``backend="auto"`` picks the fastest accelerator of this machine.
 """
 
 from __future__ import annotations
@@ -70,7 +68,7 @@ _REGISTRY: dict[str, type[CurvatureBackend]] = {
     NativeExtBackend.name: NativeExtBackend,
 }
 
-#: Safe default: exact float64, always available.
+#: The backend used unless another one is named.
 DEFAULT_BACKEND = "numpy"
 
 
@@ -187,25 +185,18 @@ def forman_curvature(
 
     Notes
     -----
-    A backend that does not implement a requested ``method`` (the GPU backends
-    implement ``"1d"`` only) transparently falls back to the NumPy backend, so
-    callers never have to special-case device support.
+    The GPU backends implement ``"1d"`` only; the NumPy backend computes the rest.
 
-    Self-loops are excluded from the curvature computation: a self-loop is not a
-    1-simplex in the Forman sense and, for PLV/CCORR graphs, is a diagonal
-    artifact (self-correlation 1.0). With ``annotate=True`` the returned copy has
-    its self-loops removed and a ``"formanCurvature"`` attribute on every
-    remaining edge, with values mapped to edges through the SoA index rather than
-    relying on edge-iteration order. This differs from
-    :func:`hyphi.modeling.graph_curvatures.compute_frc` on graphs that contain
-    self-loops, which annotates the self-loop edges too; see
-    ``docs/acceleration.md`` for the measured divergence on the shipped connectome.
+    Self-loops are left out: a self-loop is not a 1-simplex in the Forman sense, and in
+    PLV/CCORR graphs it is the correlation of a channel with itself. With
+    ``annotate=True`` the returned copy has no self-loops and a ``"formanCurvature"``
+    attribute on every edge. :func:`hyphi.modeling.graph_curvatures.compute_frc` drops
+    self-loops too (since 2.2.0).
 
     """
     resolved = get_backend(backend)
     fallback = get_backend(DEFAULT_BACKEND)
-    # A single graph is an nx.Graph; anything else (list, tuple, generator) is a
-    # series, which also materializes a generator exactly once.
+    # Anything that is not a graph (list, tuple, generator) is a series.
     if isinstance(graph, nx.Graph):
         graphs, is_series = [graph], False
     else:

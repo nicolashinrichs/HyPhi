@@ -1,9 +1,10 @@
 """
 Dyadic graph layout for hyperscanning networks.
 
-Renders an inter-brain network with the two brains side by side: brain A on the left, brain B on
-the right, intra-brain edges within each half and inter-brain edges spanning the gap. Edges are
-coloured by curvature when the graph carries it, using the shared diverging curvature colormap.
+Renders an inter-brain network with the two brains side by side: brain A on a ring at the left,
+brain B on a ring at the right, intra-brain edges as chords of each ring and inter-brain edges
+spanning the gap. Edges are coloured by curvature when the graph carries it, using the shared
+diverging curvature colormap, with a small colour key in place of a colorbar.
 """
 
 # %% Import
@@ -12,12 +13,13 @@ from __future__ import annotations
 import warnings
 from typing import Any
 
+import matplotlib as mpl
 import matplotlib.pyplot as plt
 import networkx as nx
 import numpy as np
-from matplotlib.cm import ScalarMappable
+from matplotlib.collections import LineCollection
 
-from .style import CURVATURE_CMAP, curvature_norm
+from .style import PERSON_COLORS, _draw_key, _theme, curvature_cmap, curvature_norm, rc_params
 
 __all__ = [
     "plot_dyadic_graph",
@@ -26,19 +28,62 @@ __all__ = [
 # Edge attributes the curvature functions write: FRC/AFRC -> formanCurvature, ORC -> ricciCurvature.
 _KNOWN_CURVATURE_ATTRS = ("formanCurvature", "ricciCurvature")
 
+_RING_DISTANCE = 2.6  # between the centres of the two rings, which have radius 1
+_LAYOUT_WIDTH = _RING_DISTANCE + 2.0  # of the two rings together
+_BEND = 0.18  # how far the middle of an edge is pushed sideways, as a fraction of its length
+_CURVE_POINTS = 24  # points of the polyline that draws one edge
+_MAX_NODE_SIZE = 330.0  # points squared, reached up to 8 nodes per brain
+_MAX_OUTLINE_WIDTH, _OUTLINE_SHARE = 1.3, 0.11  # of a node: points, and the share of its diameter for small nodes
+_MAX_EDGE_WIDTH, _MIN_EDGE_WIDTH = 2.6, 0.6  # points; the widest up to 64 edges
+_FULL_WIDTH_EDGES = 64
+
 
 # %% Functions >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o >><< o
+
+
+def _ring_layout(n_a: int, n_b: int) -> np.ndarray:
+    """
+    Place the nodes of the two brains on two rings of radius 1 side by side.
+
+    Node 0 of each brain sits where the rings face each other and the others follow round the ring;
+    brain B is the mirror image of brain A.
+    """
+    xy = np.empty((n_a + n_b, 2))
+    for start, count, side in ((0, n_a, -1.0), (n_a, n_b, 1.0)):
+        angle = 2 * np.pi * np.arange(count) / max(count, 1)
+        xy[start : start + count] = np.column_stack([side * (_RING_DISTANCE / 2 - np.cos(angle)), np.sin(angle)])
+    return xy
+
+
+def _curve(p: np.ndarray, q: np.ndarray, away_from: np.ndarray) -> np.ndarray:
+    """Return a quadratic curve from p to q whose middle is pushed sideways, away from a point."""
+    middle = (p + q) / 2
+    normal = np.array([p[1] - q[1], q[0] - p[0]])
+    if normal @ (middle - away_from) < 0:
+        normal = -normal
+    s = np.linspace(0.0, 1.0, _CURVE_POINTS)[:, None]
+    return (1 - s) ** 2 * p + 2 * s * (1 - s) * (middle + _BEND * normal) + s**2 * q
 
 
 def plot_dyadic_graph(
     graph: nx.Graph,
     split: int | None = None,
     curvature: str | None = None,
-    node_size: int = 120,
+    node_size: float | None = None,
     ax: Any = None,
+    *,
+    norm: Any = None,
+    edge_width: float | None = None,
+    key: bool | tuple[float, float, float, float] = True,
+    theme: str = "light",
 ) -> Any:
     """
     Draw a dyadic inter-brain graph with the two brains side by side.
+
+    Each brain is a ring of nodes, and the layout depends only on the number of nodes, so the
+    graphs of successive windows can be compared edge by edge. Edges are curved; edges between the
+    two brains are drawn on top of those within a brain and, among the coloured ones, the most
+    negative last.
 
     Parameters
     ----------
@@ -49,37 +94,41 @@ def plot_dyadic_graph(
         Number of brain-A nodes; defaults to half the nodes.
     curvature : str, optional
         Edge attribute used to colour edges. When omitted, the first known curvature attribute
-        present on the edges is auto-detected (``formanCurvature`` for FRC/AFRC, ``ricciCurvature``
-        for ORC), so an ORC graph is not silently drawn uncoloured.
-    node_size : int
-        Node marker size.
+        present on the edges is used (``formanCurvature`` for FRC and AFRC, ``ricciCurvature``
+        for ORC).
+    node_size : float, optional
+        Node marker size in points squared. By default 330 for up to 8 nodes per brain and smaller
+        in proportion for more. The outline of a small node is thinner, so that its colour shows.
     ax : matplotlib.axes.Axes, optional
         Axes to draw on; a new figure is created if omitted.
+    norm : matplotlib.colors.Normalize, optional
+        Colour scale of the curvature, for example one ``curvature_norm`` of the values of several
+        graphs, shared by their figures. By default ``curvature_norm`` of the drawn values with
+        ``quantile=0.9``: symmetric about 0, and the tenth of the edges with the largest magnitudes
+        gets the end colours.
+    edge_width : float, optional
+        Line width of the edges in points. By default 2.6 for up to 64 edges and thinner for more.
+    key : bool or tuple of float
+        Whether to draw the colour key when edges are coloured. A tuple ``(x, y, width, height)``
+        in fractions of the axes places it elsewhere than at the bottom centre.
+    theme : {"light", "dark"}
+        The page the figure is for.
 
     Returns
     -------
     matplotlib.figure.Figure
-        The figure containing the dyadic layout. A colorbar is attached when edges are coloured.
+        The figure containing the dyadic layout. Edges that carry the curvature attribute are
+        coloured by it; the others are grey, or have the text colour when no edge carries it.
 
     """
+    colors = _theme(theme)
     nodes = sorted(graph.nodes())
     n = len(nodes)
     if split is None:
         split = n // 2
-    a_nodes = nodes[:split]
-    b_nodes = nodes[split:]
+    index = {node: i for i, node in enumerate(nodes)}
 
-    # Brain A in a left column, brain B in a right column, each spread vertically.
-    pos: dict[Any, tuple[float, float]] = {}
-    for i, node in enumerate(a_nodes):
-        pos[node] = (0.0, -float(i))
-    for i, node in enumerate(b_nodes):
-        pos[node] = (1.0, -float(i))
-
-    if ax is None:
-        fig, ax = plt.subplots(figsize=(6, 8))
-    else:
-        fig = ax.figure
+    xy = _ring_layout(split, n - split)
 
     # Resolve the curvature attribute: auto-detect a known one when unspecified, and warn if an
     # explicit attribute is absent while the graph actually carries a different known curvature
@@ -95,38 +144,69 @@ def plot_dyadic_graph(
                 stacklevel=2,
             )
 
-    curvatures = nx.get_edge_attributes(graph, curvature) if curvature else {}
-    coloured = list(curvatures)
-    coloured_set = set(coloured)
-    # Draw EVERY edge: the attributed ones coloured by curvature, the rest in grey, so no topology is
-    # lost when only some edges carry curvature (e.g. curved intra-brain edges + uncurved inter-brain).
-    other = [edge for edge in graph.edges if edge not in coloured_set]
-    cmap = plt.get_cmap(CURVATURE_CMAP)
-    if coloured:
-        values = np.asarray([curvatures[edge] for edge in coloured], dtype=float)
-        norm = curvature_norm(values)
-        nx.draw_networkx_edges(
-            graph,
-            pos,
-            edgelist=coloured,
-            edge_color=values,
-            edge_cmap=cmap,
-            edge_vmin=norm.vmin,
-            edge_vmax=norm.vmax,
-            ax=ax,
+    # One curve per edge. An edge within a brain bends away from the centre of that brain, an edge
+    # between the brains away from the point between the two centres.
+    centres = [xy[part].mean(axis=0) if xy[part].size else np.zeros(2) for part in (slice(0, split), slice(split, n))]
+    between_centres = (centres[0] + centres[1]) / 2
+    coloured, other = [], []
+    for u, v, data in graph.edges(data=True):
+        i, j = index[u], index[v]
+        between = (i < split) != (j < split)
+        segment = _curve(xy[i], xy[j], between_centres if between else centres[0 if i < split else 1])
+        if curvature is not None and curvature in data:
+            coloured.append((between, -float(data[curvature]), segment))
+        else:
+            other.append((between, 0.0, segment))
+    # Edges without curvature get one plain colour. Within-brain edges come first and between-brain
+    # edges on top; among the coloured ones the most negative is drawn last.
+    coloured.sort(key=lambda edge: edge[:2])
+    other.sort(key=lambda edge: edge[0])
+    n_edges = len(coloured) + len(other)
+    if edge_width is None:
+        edge_width = float(
+            np.clip(_MAX_EDGE_WIDTH * np.sqrt(_FULL_WIDTH_EDGES / max(n_edges, 1)), _MIN_EDGE_WIDTH, _MAX_EDGE_WIDTH)
         )
-        # A colorbar with the same shared norm so the symmetric, data-driven scale is readable and
-        # comparable across figures.
-        mappable = ScalarMappable(cmap=cmap, norm=norm)
-        mappable.set_array([])
-        fig.colorbar(mappable, ax=ax, shrink=0.8, label=curvature)
-    if other:
-        nx.draw_networkx_edges(graph, pos, edgelist=other, alpha=0.4, ax=ax)
+    if node_size is None:
+        node_size = min(_MAX_NODE_SIZE, 8 * _MAX_NODE_SIZE / max(split, n - split, 1))
 
-    nx.draw_networkx_nodes(graph, pos, nodelist=a_nodes, node_color="tab:blue", node_size=node_size, ax=ax)
-    nx.draw_networkx_nodes(graph, pos, nodelist=b_nodes, node_color="tab:orange", node_size=node_size, ax=ax)
-    ax.set_title("Dyadic inter-brain network")
-    ax.set_axis_off()
+    with mpl.rc_context(rc_params(theme) if ax is None else None):
+        if ax is None:
+            fig = plt.figure(figsize=(6.0, 3.5))
+            ax = fig.add_axes((0.0, 0.06, 1.0, 0.94))  # the strip below holds the numbers of the colour key
+        else:
+            fig = ax.figure
+        if other:
+            plain = colors["muted"] if coloured else colors["ink"]
+            lines = LineCollection([edge[2] for edge in other], colors=plain, zorder=1)
+            lines.set(linewidths=edge_width, capstyle="round")
+            ax.add_collection(lines)
+        if coloured:
+            values = np.array([-edge[1] for edge in coloured])
+            if norm is None:
+                norm = curvature_norm(values, quantile=0.9)
+            norm.autoscale_None(values)
+            cmap = curvature_cmap(theme)
+            lines = LineCollection([edge[2] for edge in coloured], cmap=cmap, norm=norm, zorder=1.5)
+            lines.set(array=values, linewidths=edge_width, capstyle="round")
+            ax.add_collection(lines)
+            if key:
+                _draw_key(ax, cmap, norm, theme, None if key is True else key, "curvature")
+        outline_width = min(_MAX_OUTLINE_WIDTH, _OUTLINE_SHARE * float(np.sqrt(node_size)))
+        for part, fill in zip((slice(0, split), slice(split, n)), PERSON_COLORS, strict=True):
+            if xy[part].size:
+                ax.scatter(
+                    *xy[part].T,
+                    s=node_size,
+                    color=fill,
+                    edgecolors=colors["outline"],
+                    linewidths=outline_width,
+                    zorder=2,
+                )
+        # Room for the nodes at every side, and for the colour key below.
+        ax.set_xlim(-_LAYOUT_WIDTH / 2 - 0.28, _LAYOUT_WIDTH / 2 + 0.28)
+        ax.set_ylim(-1.42, 1.28)
+        ax.set_aspect("equal")
+        ax.set_axis_off()
     return fig
 
 

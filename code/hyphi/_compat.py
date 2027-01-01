@@ -1,21 +1,9 @@
 """
-Shared back-compatibility unpickler for cross-version graph/array pickles.
+Unpickler for graphs and arrays that were written with other versions of NumPy or NetworkX (issue #79).
 
-This module centralizes the single ``_CompatUnpickler`` used to read pickles
-that were written under a different NumPy or NetworkX than the importing
-environment ships (issue #79). It merges the two previously divergent copies:
-
-- the NumPy module-prefix remap (``numpy._core`` -> ``numpy.core``), so pickles
-  written under ``numpy >= 1.25`` load under older releases that only expose the
-  legacy ``numpy.core`` namespace; and
-- the NetworkX class remap, which stubs out the legacy
-  ``networkx.classes.graph.Graph`` and ``networkx.classes.reportviews.*View``
-  classes referenced inside an older NetworkX pickle stream with local shims, so
-  the ``_adj`` dict can be read directly without re-implementing unpickling.
-
-``find_class`` applies both rules in order (NumPy prefix first, then the
-NetworkX class remap, then the default resolution), so a single loader is robust
-to old-NumPy and old-NetworkX pickles at once.
+It reads ``numpy._core`` as ``numpy.core`` and replaces the ``networkx.classes.graph.Graph`` and
+``networkx.classes.reportviews.*View`` classes of an older NetworkX by small local classes, so that the
+``_adj`` dictionary can be read.
 """
 
 from __future__ import annotations
@@ -29,45 +17,37 @@ __all__ = ["CompatUnpickler", "load_compat_pickle"]
 
 
 class _CompatGraph:
-    """Minimal stand-in for a legacy ``networkx`` ``Graph`` referenced in a pickle.
+    """Replacement for the ``Graph`` class of an older NetworkX.
 
-    The shim accepts the pickle's ``__setstate__`` so the original ``_adj``
-    dictionary lands in ``__dict__``, where the adjacency loader reads it.
+    The pickled state goes into ``__dict__``, from where the loader reads ``_adj``.
     """
 
     def __init__(self, *args: object, **kwargs: object) -> None:
-        """Accept and ignore any positional/keyword construction arguments."""
+        """Ignore all arguments."""
 
     def __setstate__(self, state: object) -> None:
-        """Restore the pickled state by updating ``__dict__`` when it is a dict."""
+        """Put the pickled state into ``__dict__`` if it is a dictionary."""
         if isinstance(state, dict):
             for key, value in state.items():
                 self.__dict__[str(key)] = value
 
 
 class _CompatView:
-    """Minimal stand-in for a legacy ``networkx`` report-view referenced in a pickle.
+    """Replacement for the report views of an older NetworkX (``NodeView``, ``EdgeView``, ...).
 
-    Report views (``NodeView``, ``EdgeView``, ...) are not needed to recover the
-    adjacency, so the shim just absorbs the pickled state.
+    They are not needed to read the adjacency.
     """
 
     def __init__(self, *args: object, **kwargs: object) -> None:
-        """Accept and ignore any positional/keyword construction arguments."""
+        """Ignore all arguments."""
 
     def __setstate__(self, state: object) -> None:
-        """Stash the pickled state without interpreting it."""
+        """Keep the pickled state."""
         self.__dict__["_state"] = state
 
 
 class CompatUnpickler(pickle.Unpickler):
-    """Unpickler that tolerates cross-version NumPy and NetworkX class paths.
-
-    ``find_class`` remaps the private ``numpy._core`` namespace back onto the
-    legacy ``numpy.core`` namespace, and substitutes local shims for the legacy
-    NetworkX ``Graph`` and report-view classes, before falling back to the
-    default class resolution.
-    """
+    """Unpickler that finds the classes of other NumPy and NetworkX versions."""
 
     _VIEW_NAMES: ClassVar[set[str]] = {
         "NodeView",
@@ -87,20 +67,19 @@ class CompatUnpickler(pickle.Unpickler):
     }
 
     def find_class(self, module: str, name: str) -> object:
-        """Resolve a pickled class, applying the NumPy then NetworkX remaps first.
+        """Find a pickled class, with the replacements named above.
 
         Parameters
         ----------
         module
-            The fully qualified module name recorded in the pickle stream.
+            Module name in the pickle.
         name
-            The class name recorded in the pickle stream.
+            Class name in the pickle.
 
         Returns
         -------
         object
-            The resolved class: a remapped NumPy class, a local NetworkX shim,
-            or the class found by the default resolution.
+            The class.
         """
         if module.startswith("numpy._core"):
             module = module.replace("numpy._core", "numpy.core")
@@ -112,12 +91,7 @@ class CompatUnpickler(pickle.Unpickler):
 
 
 def load_compat_pickle(path: str | Path) -> Any:
-    """Load a pickle through :class:`CompatUnpickler` from its own byte buffer.
-
-    The bytes are read fully and unpickled from an in-memory buffer via the
-    unpickler instance's own ``load``, so the call does not depend on the
-    module-level ``pickle.load`` (which lets callers keep a fast ``pickle.load``
-    path that can be monkeypatched independently of this fallback).
+    """Load a pickle with :class:`CompatUnpickler`.
 
     Parameters
     ----------
@@ -127,7 +101,7 @@ def load_compat_pickle(path: str | Path) -> Any:
     Returns
     -------
     Any
-        The unpickled object (dynamic, as with :func:`pickle.load`).
+        The unpickled object.
     """
     raw = Path(path).read_bytes()
     return CompatUnpickler(io.BytesIO(raw)).load()

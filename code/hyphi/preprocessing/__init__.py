@@ -1,9 +1,7 @@
 """
-Preprocessing interoperability: adapters from HyPyP / MNE preprocessed data into HyPhi.
+From data preprocessed with HyPyP or MNE to phases and PLV graphs.
 
-HyPhi does not implement its own preprocessing (filtering, ICA, artifact rejection); those are
-solved by HyPyP and MNE. This subpackage provides the thin adapter that turns their cleaned,
-band-limited output into the phase arrays HyPhi's graph pipeline consumes.
+HyPhi does no preprocessing of its own (filtering, ICA, artifact rejection).
 """
 
 # %% Imports
